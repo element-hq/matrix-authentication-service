@@ -42,7 +42,7 @@ describe("Document title", () => {
     expect(document.head.querySelectorAll("title")).toHaveLength(1);
   });
 
-  it("uses the error title when a child of a titled route fails", async () => {
+  it("keeps the parent title when a child route fails", async () => {
     server.use(
       mockUserProfileQuery(() =>
         HttpResponse.json({ errors: [{ message: "Boom" }] }),
@@ -51,7 +51,9 @@ describe("Document title", () => {
 
     await renderPage("/");
     await waitFor(() =>
-      expect(document.title).toBe("Something went wrong • example.com"),
+      expect(document.title).toBe(
+        "Something went wrong • Your account • example.com",
+      ),
     );
     expect(document.head.querySelectorAll("title")).toHaveLength(1);
   });

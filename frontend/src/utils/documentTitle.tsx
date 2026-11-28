@@ -3,20 +3,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 // Please see LICENSE files in the repository root for full details.
 
-import type { MakeRouteMatchUnion } from "@tanstack/react-router";
-import i18n from "i18next";
+import { useMatches } from "@tanstack/react-router";
+import type { TFunction } from "i18next";
 import { useLayoutEffect } from "react";
+import { useTranslation } from "react-i18next";
 
 declare module "@tanstack/react-router" {
   interface StaticDataRouteOption {
-    // A function so that the translation is looked up when rendering, after
-    // i18next has loaded
-    title?: () => string;
+    title?: (t: TFunction) => string;
   }
 }
 
 /**
- * Build the document title from the matched routes, from the deepest route up
+ * Sets the document title from the matched routes, from the deepest route up
  * to the service name, e.g. "Sessions • Your account • example.com".
  *
  * A route that failed or wasn't found replaces its own title and those of its
@@ -24,29 +23,16 @@ declare module "@tanstack/react-router" {
  * trying to reach. This only covers errors and not-found results from route
  * loading: a component that throws while rendering is caught by its route's
  * boundary without changing the match status, so the page keeps its title.
+ *
+ * This needs to be rendered inside a `RouterContextProvider`, next to the
+ * `<Matches />`, so that it's the only `<title>` in the app.
  */
-export const titleFromMatches = (
-  matches: MakeRouteMatchUnion[],
-  serviceName: string,
-): string => {
-  const parts: string[] = [];
-  for (const match of matches) {
-    if (match.status === "error") {
-      parts.push(i18n.t("frontend.error.title"));
-      break;
-    }
-    if (match.status === "notFound" || match._notFound) {
-      parts.push(i18n.t("frontend.page_titles.not_found"));
-      break;
-    }
-    const title = match.staticData.title?.();
-    if (title) parts.push(title);
-  }
+export const AppTitle: React.FC<{ serviceName: string }> = ({
+  serviceName,
+}) => {
+  const { t } = useTranslation();
+  const matches = useMatches();
 
-  return [...parts.reverse(), serviceName].join(" • ");
-};
-
-export const DocumentTitle: React.FC<{ children: string }> = ({ children }) => {
   // The server-rendered <title> stays until React renders one, so that the
   // page still has a title if the app fails to load. Once React hoists its own
   // <title> into <head>, the static one would shadow it, so it's taken out and
@@ -59,5 +45,19 @@ export const DocumentTitle: React.FC<{ children: string }> = ({ children }) => {
     };
   }, []);
 
-  return <title>{children}</title>;
+  const parts: string[] = [];
+  for (const match of matches) {
+    if (match.status === "error") {
+      parts.push(t("frontend.error.title"));
+      break;
+    }
+    if (match.status === "notFound" || match._notFound) {
+      parts.push(t("frontend.page_titles.not_found"));
+      break;
+    }
+    const title = match.staticData.title?.(t);
+    if (title) parts.push(title);
+  }
+
+  return <title>{[...parts.reverse(), serviceName].join(" • ")}</title>;
 };

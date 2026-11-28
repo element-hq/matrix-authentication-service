@@ -6,12 +6,13 @@
 // Please see LICENSE files in the repository root for full details.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { RouterProvider } from "@tanstack/react-router";
+import { Matches, RouterContextProvider } from "@tanstack/react-router";
 import { Suspense } from "react";
 import * as v from "valibot";
 import LoadingScreen from "../components/LoadingScreen";
 import { setGraphqlEndpoint } from "../graphql";
 import { makeRouter } from "../router";
+import { AppTitle } from "../utils/documentTitle";
 import { mountIsland } from "../utils/mountIsland";
 import "./vendor.css";
 import "./shared.css";
@@ -40,9 +41,10 @@ void mountIsland({
       <QueryClientProvider client={queryClient}>
         {/* The router lazy-loads its routes, so it needs a boundary of its own */}
         <Suspense fallback={<LoadingScreen />}>
-          <RouterProvider
-            router={makeRouter(config.root, queryClient, config.serviceName)}
-          />
+          <RouterContextProvider router={makeRouter(config.root, queryClient)}>
+            <AppTitle serviceName={config.serviceName} />
+            <Matches />
+          </RouterContextProvider>
         </Suspense>
       </QueryClientProvider>
     );

@@ -10,18 +10,14 @@ import { createRouter } from "@tanstack/react-router";
 import LoadingScreen from "./components/LoadingScreen";
 import { routeTree } from "./routeTree.gen";
 
-export const makeRouter = (
-  basepath: string,
-  queryClient: QueryClient,
-  serviceName: string,
-) =>
+export const makeRouter = (basepath: string, queryClient: QueryClient) =>
   createRouter({
     routeTree,
     scrollRestoration: true,
     basepath,
     defaultPendingComponent: LoadingScreen,
     defaultPreload: "intent",
-    context: { queryClient, serviceName },
+    context: { queryClient },
   });
 
 // Register the router instance for type safety

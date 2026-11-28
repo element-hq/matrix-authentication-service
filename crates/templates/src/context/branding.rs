@@ -22,25 +22,16 @@ pub struct SiteBranding {
 }
 
 impl SiteBranding {
-    /// Create a new site branding based on the given server name, which is
-    /// also used as the service name.
+    /// Create a new site branding based on the given server name and service name.
     #[must_use]
-    pub fn new(server_name: impl Into<Arc<str>>) -> Self {
-        let server_name = server_name.into();
+    pub fn new(server_name: impl Into<Arc<str>>, service_name: impl Into<Arc<str>>) -> Self {
         Self {
-            service_name: server_name.clone(),
-            server_name,
+            server_name: server_name.into(),
+            service_name: service_name.into(),
             policy_uri: None,
             tos_uri: None,
             imprint: None,
         }
-    }
-
-    /// Set the human-readable name of the service.
-    #[must_use]
-    pub fn with_service_name(mut self, service_name: impl Into<Arc<str>>) -> Self {
-        self.service_name = service_name.into();
-        self
     }
 
     /// Set the policy URI.
