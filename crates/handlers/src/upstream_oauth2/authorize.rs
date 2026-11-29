@@ -449,6 +449,7 @@ mod tests {
                     ),
                     token_endpoint_override: None,
                     userinfo_endpoint_override: None,
+                    enforce_scope: false,
                     fetch_userinfo: false,
                     userinfo_signed_response_alg: None,
                     jwks_uri_override: None,

@@ -832,6 +832,12 @@ upstream_oauth2:
       # In most cases, it should always include `openid` scope
       scope: "openid email profile"
 
+      # Require every requested scope to be granted before login or registration.
+      # Defaults to false. Additional granted scopes are allowed.
+      # If the token response omits scope, all requested scopes are considered
+      # granted, as specified by OAuth 2.0.
+      #enforce_scope: true
+
       # How the provider configuration and endpoints should be discovered
       # Possible values are:
       #  - `oidc`: discover the provider through OIDC discovery,

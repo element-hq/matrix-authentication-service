@@ -2296,6 +2296,11 @@
           "description": "The scopes to request from the provider\n\nDefaults to `openid`.",
           "type": "string"
         },
+        "enforce_scope": {
+          "description": "Require all requested scopes to be granted before allowing login or\nregistration. Additional granted scopes are allowed. If the token\nresponse omits `scope`, all requested scopes are considered granted,\nas specified by OAuth 2.0. Defaults to `false`.",
+          "type": "boolean",
+          "default": false
+        },
         "discovery_mode": {
           "description": "How to discover the provider's configuration\n\nDefaults to `oidc`, which uses OIDC discovery with strict metadata\nverification",
           "allOf": [
