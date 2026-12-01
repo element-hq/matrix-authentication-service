@@ -18,11 +18,11 @@ use clap::Parser;
 use figment::Figment;
 use hyper::StatusCode;
 use mas_config::{ConfigurationSection, RootConfig};
-use mas_http::{RequestBuilderExt, Transport};
+use mas_http::RequestBuilderExt;
 use tracing::{error, info, info_span, warn};
 use url::{Host, Url};
 
-use crate::util::homeserver_transport_from_config;
+use crate::util::homeserver_http_client_from_config;
 
 /// Base URL for the human-readable documentation
 const DOCS_BASE: &str = "https://element-hq.github.io/matrix-authentication-service";
@@ -72,8 +72,7 @@ impl Options {
 
         // We'll need an HTTP client
         let http_client = mas_http::reqwest_client();
-        let hs_transport = homeserver_transport_from_config(&config.matrix);
-        let hs_http_client = hs_transport.client();
+        let hs_http_client = homeserver_http_client_from_config(&config.matrix);
         let base_url = config.http.public_base.as_str();
         let issuer = config.http.issuer.as_ref().map(url::Url::as_str);
         let issuer = issuer.unwrap_or(base_url);
@@ -173,7 +172,7 @@ Error details: {e}
         let client_versions = hs_api.join("/_matrix/client/versions")?;
         let result = hs_http_client
             .get(client_versions.as_str())
-            .send_traced_over(&hs_transport)
+            .send_traced()
             .await;
         let can_reach_cs = match result {
             Ok(response) => {
@@ -218,7 +217,7 @@ Error details: {e}
             let result = hs_http_client
                 .get(whoami.as_str())
                 .bearer_auth("averyinvalidtokenireallyhopethisisnotvalid")
-                .send_traced_over(&hs_transport)
+                .send_traced()
                 .await;
             match result {
                 Ok(response) => {
@@ -269,7 +268,7 @@ Error details: {e}
             let result = hs_http_client
                 .get(mas_api.as_str())
                 .bearer_auth(&secret)
-                .send_traced_over(&hs_transport)
+                .send_traced()
                 .await;
             match result {
                 Ok(response) => {
@@ -317,18 +316,14 @@ Error details: {e}
             }
         }
 
-        let (external_cs_api_endpoint, external_http_client, external_transport) =
-            match &discovered_cs_api {
-                Some(endpoint) => (endpoint, &http_client, &Transport::Tcp),
-                None => (&hs_api, &hs_http_client, &hs_transport),
-            };
+        let (external_cs_api_endpoint, external_http_client) = match &discovered_cs_api {
+            Some(endpoint) => (endpoint, &http_client),
+            None => (&hs_api, &hs_http_client),
+        };
         // Try to reach the legacy login API
         let compat_login = external_cs_api_endpoint.join("/_matrix/client/v3/login")?;
         let compat_login = compat_login.as_str();
-        let result = external_http_client
-            .get(compat_login)
-            .send_traced_over(external_transport)
-            .await;
+        let result = external_http_client.get(compat_login).send_traced().await;
         match result {
             Ok(response) => {
                 let status = response.status();

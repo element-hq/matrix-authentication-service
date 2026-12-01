@@ -17,7 +17,10 @@ mod reqwest;
 
 pub use self::{
     ext::{CorsLayerExt, set_propagator},
-    reqwest::{RequestBuilderExt, Transport, client as reqwest_client},
+    reqwest::{
+        RequestBuilderExt, client as reqwest_client,
+        unix_socket_client as reqwest_unix_socket_client,
+    },
 };
 
 static METER: LazyLock<opentelemetry::metrics::Meter> = LazyLock::new(|| {

@@ -528,11 +528,11 @@ pub async fn load_policy_factory_dynamic_data(
     Ok(())
 }
 
-/// Get the transport over which to connect to the homeserver
-pub fn homeserver_transport_from_config(config: &MatrixConfig) -> mas_http::Transport {
+/// Create the HTTP client to use to talk to the homeserver
+pub fn homeserver_http_client_from_config(config: &MatrixConfig) -> reqwest::Client {
     match &config.socket {
-        Some(socket) => mas_http::Transport::Unix(socket.clone()),
-        None => mas_http::Transport::Tcp,
+        Some(socket) => mas_http::reqwest_unix_socket_client(socket),
+        None => mas_http::reqwest_client(),
     }
 }
 
@@ -541,7 +541,7 @@ pub fn homeserver_transport_from_config(config: &MatrixConfig) -> mas_http::Tran
 pub async fn homeserver_connection_from_config(
     config: &MatrixConfig,
 ) -> anyhow::Result<Arc<dyn HomeserverConnection>> {
-    let transport = homeserver_transport_from_config(config);
+    let http_client = homeserver_http_client_from_config(config);
     if let Some(socket) = &config.socket {
         tracing::info!(
             matrix.socket = %socket,
@@ -555,21 +555,21 @@ pub async fn homeserver_connection_from_config(
                 config.homeserver.clone(),
                 config.endpoint.clone(),
                 config.secret().await?,
-                transport,
+                http_client,
             ))
         }
         HomeserverKind::SynapseLegacy => Arc::new(LegacySynapseConnection::new(
             config.homeserver.clone(),
             config.endpoint.clone(),
             config.secret().await?,
-            transport,
+            http_client,
         )),
         HomeserverKind::SynapseReadOnly => {
             let connection = SynapseConnection::new(
                 config.homeserver.clone(),
                 config.endpoint.clone(),
                 config.secret().await?,
-                transport,
+                http_client,
             );
             let readonly = ReadOnlyHomeserverConnection::new(connection);
             Arc::new(readonly)
