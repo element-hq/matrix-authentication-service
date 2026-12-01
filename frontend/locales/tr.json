@@ -157,6 +157,14 @@
       "client_details_name": "İsim",
       "client_title": "Müşteri bilgileri"
     },
+    "page_titles": {
+      "client": "App details",
+      "email_in_use": "Email address in use",
+      "not_found": "Page not found",
+      "reset_identity": "Reset identity",
+      "session": "Session details",
+      "sessions": "Sessions"
+    },
     "pagination_controls": {
       "total": "Toplam: {{totalCount}}"
     },
