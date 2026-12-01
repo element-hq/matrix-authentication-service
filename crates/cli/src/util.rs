@@ -532,12 +532,27 @@ pub async fn load_policy_factory_dynamic_data(
     Ok(())
 }
 
+/// Create the HTTP client to use to talk to the homeserver
+pub fn homeserver_http_client_from_config(config: &MatrixConfig) -> reqwest::Client {
+    match &config.socket {
+        Some(socket) => mas_http::reqwest_unix_socket_client(socket),
+        None => mas_http::reqwest_client(),
+    }
+}
+
 /// Create a clonable, type-erased [`HomeserverConnection`] from the
-/// configuration
+/// configuration, with its own HTTP client
 pub async fn homeserver_connection_from_config(
     config: &MatrixConfig,
-    http_client: reqwest::Client,
 ) -> anyhow::Result<Arc<dyn HomeserverConnection>> {
+    let http_client = homeserver_http_client_from_config(config);
+    if let Some(socket) = &config.socket {
+        tracing::info!(
+            matrix.socket = %socket,
+            "Connecting to the homeserver through a Unix socket"
+        );
+    }
+
     Ok(match config.kind {
         HomeserverKind::Synapse | HomeserverKind::SynapseModern => {
             Arc::new(SynapseConnection::new(
