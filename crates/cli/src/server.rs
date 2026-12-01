@@ -1,4 +1,4 @@
-// Copyright 2026 Element Creations Ltd.
+// Copyright 2025, 2026 Element Creations Ltd.
 // Copyright 2024, 2025 New Vector Ltd.
 // Copyright 2022-2024 The Matrix.org Foundation C.I.C.
 //
@@ -7,7 +7,7 @@
 
 use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, ToSocketAddrs},
-    os::unix::net::UnixListener,
+    os::unix::{fs::PermissionsExt as _, net::UnixListener},
     time::Duration,
 };
 
@@ -16,6 +16,7 @@ use axum::{
     Extension, Router,
     extract::{FromRef, MatchedPath},
 };
+use camino::Utf8PathBuf;
 use headers::{CacheControl, HeaderMapExt as _, UserAgent};
 use hyper::{Method, Request, Response, StatusCode, Version, header::USER_AGENT};
 use listenfd::ListenFd;
@@ -37,7 +38,7 @@ use opentelemetry_semantic_conventions::trace::{
     USER_AGENT_ORIGINAL,
 };
 use rustls::ServerConfig;
-use sentry_tower::{NewSentryLayer, SentryHttpLayer};
+use sentry_tower::SentryHttpLayer;
 use tower::Layer;
 use tower_http::services::{ServeDir, fs::ServeFileSystemResponseBody};
 use tracing::Span;
@@ -289,10 +290,8 @@ pub fn build_router(
                 router.merge(mas_handlers::human_router::<AppState>(templates.clone()))
             }
             mas_config::HttpResource::GraphQL {
-                playground,
                 undocumented_oauth2_access,
             } => router.merge(mas_handlers::graphql_router::<AppState>(
-                *playground,
                 *undocumented_oauth2_access,
             )),
             mas_config::HttpResource::Assets { path } => {
@@ -394,16 +393,18 @@ pub fn build_router(
             state.clone(),
             client_ip_middleware,
         ))
+        // Careful about the order here: the `LogContextLayer` creates and binds
+        // a `sentry::Hub` which holds the per-request Sentry "context", then
+        // `SentryHttpLayer` populates it with information from the HTTP
+        // request. In short, `LogContextLayer` must be *around* `SentryHttpLayer`.
+        // Reading the Sentry documentation, you would assume you need to add
+        // the layers the other way around, but that is because the
+        // documentation uses `tower::ServiceBuilder`, which applies layers in
+        // the opposite order compared to `axum`.
+        .layer(SentryHttpLayer::new().enable_transaction())
         .layer(mas_context::LogContextLayer::new(|req| {
             otel_http_method(req).into()
         }))
-        // Careful about the order here: the `NewSentryLayer` must be around the
-        // `SentryHttpLayer`. axum makes new layers wrap the existing ones,
-        // which is the other way around compared to `tower::ServiceBuilder`.
-        // So even if the Sentry docs has an example that does
-        // 'NewSentryHttpLayer then SentryHttpLayer', we must do the opposite.
-        .layer(SentryHttpLayer::new().enable_transaction())
-        .layer(NewSentryLayer::new_from_top())
         .with_state(state)
 }
 
@@ -417,6 +418,27 @@ pub fn build_tls_server_config(config: &HttpTlsConfig) -> Result<ServerConfig, a
     config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
 
     Ok(config)
+}
+
+/// Utility for removing a file on drop.
+struct RemoveOnDrop<'a>(Option<&'a Utf8PathBuf>);
+
+impl Drop for RemoveOnDrop<'_> {
+    fn drop(&mut self) {
+        if let Some(path) = self.0 {
+            std::fs::remove_file(path).ok();
+        }
+    }
+}
+
+impl<'a> RemoveOnDrop<'a> {
+    fn new(path: &'a Utf8PathBuf) -> Self {
+        Self(Some(path))
+    }
+
+    fn disarm(mut self) {
+        self.0 = None;
+    }
 }
 
 pub fn build_listeners(
@@ -454,9 +476,37 @@ pub fn build_listeners(
                 listener.try_into()?
             }
 
-            HttpBindConfig::Unix { socket } => {
-                let listener = UnixListener::bind(socket).context("could not bind socket")?;
-                listener.try_into()?
+            HttpBindConfig::Unix { socket, mode } => {
+                let permissions = mode
+                    .as_deref()
+                    .map(|mode| u32::from_str_radix(mode, 8))
+                    .transpose()?
+                    .map(std::fs::Permissions::from_mode);
+
+                // We first bind to a temporary socket, then rename it to the desired path.
+                // This lets us replace an existing socket (binding on an existing socket
+                // doesn't work) and change the permissions of the socket before it being
+                // available.
+                let pid = std::process::id();
+                let tmp_socket = socket.with_added_extension(format!("{pid}.tmp"));
+
+                // Delete the temporary socket on drop, to avoid leaving it around if we fail.
+                let guard = RemoveOnDrop::new(&tmp_socket);
+
+                let listener = UnixListener::bind(&tmp_socket).context("could not bind socket")?;
+                let listener = listener.try_into()?;
+
+                if let Some(permissions) = permissions {
+                    std::fs::set_permissions(&tmp_socket, permissions)
+                        .context("could not set socket permissions")?;
+                }
+
+                std::fs::rename(&tmp_socket, socket).context("could not rename socket")?;
+
+                // We've successfully set the socket up, we can disarm the guard now.
+                guard.disarm();
+
+                listener
             }
 
             HttpBindConfig::FileDescriptor {

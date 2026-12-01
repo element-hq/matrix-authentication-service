@@ -2310,7 +2310,7 @@
             }
           },
           "409": {
-            "description": "Username is reserved by the homeserver",
+            "description": "User already exists or the username is reserved by the homeserver",
             "content": {
               "application/json": {
                 "schema": {
@@ -4322,6 +4322,16 @@
             "description": "Retrieve the items with the given subject",
             "schema": {
               "description": "Retrieve the items with the given subject",
+              "type": "string"
+            },
+            "style": "form"
+          },
+          {
+            "in": "query",
+            "name": "filter[human-account-name]",
+            "description": "Retrieve the items with a human account name matching the given\nsubstring (case-insensitive)",
+            "schema": {
+              "description": "Retrieve the items with a human account name matching the given\nsubstring (case-insensitive)",
               "type": "string"
             },
             "style": "form"
@@ -7448,6 +7458,13 @@
           },
           "filter[subject]": {
             "description": "Retrieve the items with the given subject",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "filter[human-account-name]": {
+            "description": "Retrieve the items with a human account name matching the given\nsubstring (case-insensitive)",
             "type": [
               "string",
               "null"

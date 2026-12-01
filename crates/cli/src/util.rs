@@ -59,7 +59,7 @@ pub async fn password_manager_from_config(
     PasswordManager::new(config.minimum_complexity(), schemes)
 }
 
-pub fn mailer_from_config(
+pub async fn mailer_from_config(
     config: &EmailConfig,
     templates: &Templates,
 ) -> Result<Mailer, anyhow::Error> {
@@ -83,10 +83,15 @@ pub fn mailer_from_config(
                 .mode()
                 .context("invalid email configuration: missing mode")?;
 
-            let credentials = match (config.username(), config.password()) {
+            let password = config
+                .password()
+                .await
+                .context("invalid email configuration: unable to read password file")?;
+
+            let credentials = match (config.username(), password) {
                 (Some(username), Some(password)) => Some(mas_email::SmtpCredentials::new(
                     username.to_owned(),
-                    password.to_owned(),
+                    password.clone(),
                 )),
                 (None, None) => None,
                 _ => {
@@ -231,6 +236,10 @@ pub fn site_config_from_config(
         access_token_ttl: experimental_config.access_token_ttl,
         compat_token_ttl: experimental_config.compat_token_ttl,
         server_name: matrix_config.homeserver.clone(),
+        service_name: branding_config
+            .service_name
+            .clone()
+            .unwrap_or_else(|| matrix_config.homeserver.clone()),
         policy_uri: branding_config.policy_uri.clone(),
         tos_uri: branding_config.tos_uri.clone(),
         imprint: branding_config.imprint.clone(),
@@ -287,7 +296,7 @@ pub async fn templates_from_config(
     .with_context(|| format!("Failed to load the templates at {}", config.path))
 }
 
-fn database_connect_options_from_config(
+async fn database_connect_options_from_config(
     config: &DatabaseConfig,
     opts: &DatabaseConnectOptions,
 ) -> Result<PgConnectOptions, anyhow::Error> {
@@ -315,6 +324,15 @@ fn database_connect_options_from_config(
 
         if let Some(password) = config.password.as_deref() {
             opts = opts.password(password);
+        }
+
+        if let Some(password_file) = config.password_file.as_deref() {
+            opts = opts.password(
+                tokio::fs::read_to_string(password_file)
+                    .await
+                    .context("could not read database password file")?
+                    .trim(),
+            );
         }
 
         if let Some(database) = config.database.as_deref() {
@@ -386,7 +404,8 @@ fn database_connect_options_from_config(
 /// Create a database connection pool from the configuration
 #[tracing::instrument(name = "db.connect", skip_all)]
 pub async fn database_pool_from_config(config: &DatabaseConfig) -> Result<PgPool, anyhow::Error> {
-    let options = database_connect_options_from_config(config, &DatabaseConnectOptions::default())?;
+    let options =
+        database_connect_options_from_config(config, &DatabaseConnectOptions::default()).await?;
     PgPoolOptions::new()
         .max_connections(config.max_connections.into())
         .min_connections(config.min_connections)
@@ -424,7 +443,8 @@ impl Default for DatabaseConnectOptions {
 pub async fn database_connection_from_config(
     config: &DatabaseConfig,
 ) -> Result<PgConnection, anyhow::Error> {
-    database_connect_options_from_config(config, &DatabaseConnectOptions::default())?
+    database_connect_options_from_config(config, &DatabaseConnectOptions::default())
+        .await?
         .connect()
         .await
         .context("could not connect to the database")
@@ -437,7 +457,8 @@ pub async fn database_connection_from_config_with_options(
     config: &DatabaseConfig,
     options: &DatabaseConnectOptions,
 ) -> Result<PgConnection, anyhow::Error> {
-    database_connect_options_from_config(config, options)?
+    database_connect_options_from_config(config, options)
+        .await?
         .connect()
         .await
         .context("could not connect to the database")
@@ -467,16 +488,22 @@ pub async fn load_policy_factory_dynamic_data_continuously(
                 _ = interval.tick() => {}
             }
 
-            if let Err(err) =
-                load_policy_factory_dynamic_data(&policy_factory, &*repository_factory).await
-            {
-                tracing::error!(
-                    error = ?err,
-                    "Failed to load policy factory dynamic data"
-                );
+            let Ok(()) = LogContext::new("policy-data-reload")
+                .run(async || {
+                    load_policy_factory_dynamic_data(&policy_factory, &*repository_factory)
+                        .await
+                        .inspect_err(|err| {
+                            tracing::error!(
+                                error = ?err,
+                                "Failed to load policy factory dynamic data"
+                            );
+                        })
+                })
+                .await
+            else {
                 cancellation_token.cancel();
                 return;
-            }
+            };
         }
     });
 
@@ -505,12 +532,27 @@ pub async fn load_policy_factory_dynamic_data(
     Ok(())
 }
 
+/// Create the HTTP client to use to talk to the homeserver
+pub fn homeserver_http_client_from_config(config: &MatrixConfig) -> reqwest::Client {
+    match &config.socket {
+        Some(socket) => mas_http::reqwest_unix_socket_client(socket),
+        None => mas_http::reqwest_client(),
+    }
+}
+
 /// Create a clonable, type-erased [`HomeserverConnection`] from the
-/// configuration
+/// configuration, with its own HTTP client
 pub async fn homeserver_connection_from_config(
     config: &MatrixConfig,
-    http_client: reqwest::Client,
 ) -> anyhow::Result<Arc<dyn HomeserverConnection>> {
+    let http_client = homeserver_http_client_from_config(config);
+    if let Some(socket) = &config.socket {
+        tracing::info!(
+            matrix.socket = %socket,
+            "Connecting to the homeserver through a Unix socket"
+        );
+    }
+
     Ok(match config.kind {
         HomeserverKind::Synapse | HomeserverKind::SynapseModern => {
             Arc::new(SynapseConnection::new(
@@ -609,5 +651,62 @@ mod tests {
         .unwrap();
         let manager = password_manager_from_config(&config).await;
         assert!(manager.is_err());
+    }
+
+    /// RAII guard that removes an environment variable when dropped,
+    /// ensuring cleanup even if the test panics.
+    struct EnvVarGuard(&'static str);
+
+    impl EnvVarGuard {
+        fn set(key: &'static str, value: impl AsRef<std::ffi::OsStr>) -> Self {
+            // SAFETY: single-threaded tokio test runtime; no other thread
+            // is reading or writing the environment concurrently.
+            #[expect(unsafe_code)]
+            unsafe {
+                std::env::set_var(key, value);
+            }
+            Self(key)
+        }
+    }
+
+    impl Drop for EnvVarGuard {
+        fn drop(&mut self) {
+            // SAFETY: single-threaded tokio test runtime; no other thread
+            // is reading or writing the environment concurrently.
+            #[expect(unsafe_code)]
+            unsafe {
+                std::env::remove_var(self.0);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn test_database_connection_with_pgpass() {
+        // Write a temporary pgpass file and point PGPASSFILE at it
+        let pgpass_content = "*:*:*:testuser:testpassword\n";
+        let pgpass_file = tempfile::NamedTempFile::new().expect("failed to create temp file");
+        tokio::fs::write(pgpass_file.path(), pgpass_content)
+            .await
+            .expect("failed to write pgpass file");
+
+        // Set PGPASSFILE for sqlx to pick up the password from the pgpass file
+        let _guard = EnvVarGuard::set("PGPASSFILE", pgpass_file.path());
+
+        let config = serde_json::from_value(serde_json::json!({
+            "uri": "postgresql://testuser@localhost/test"
+        }))
+        .unwrap();
+
+        let opts = DatabaseConnectOptions {
+            log_slow_statements: false,
+        };
+
+        let result = database_connect_options_from_config(&config, &opts).await;
+        assert!(result.is_ok());
+        let debug = format!("{:?}", result.unwrap());
+        assert!(
+            debug.contains("testpassword"),
+            "pgpass password was not resolved: {debug}"
+        );
     }
 }

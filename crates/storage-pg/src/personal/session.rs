@@ -22,7 +22,7 @@ use mas_storage::{
 };
 use oauth2_types::scope::Scope;
 use opentelemetry_semantic_conventions::trace::DB_QUERY_TEXT;
-use rand::RngCore;
+use rand::Rng;
 use sea_query::{
     Cond, Condition, Expr, ExprTrait, PgFunc, PostgresQueryBuilder, Query, SimpleExpr, enum_def,
     extension::postgres::PgExpr as _,
@@ -200,7 +200,6 @@ impl PersonalSessionRepository for PgPersonalSessionRepository<'_> {
             db.query.text,
             session.id = %id,
         ),
-        err,
     )]
     async fn lookup(&mut self, id: Ulid) -> Result<Option<PersonalSession>, Self::Error> {
         let res = sqlx::query_as!(
@@ -239,11 +238,10 @@ impl PersonalSessionRepository for PgPersonalSessionRepository<'_> {
             session.id,
             session.scope = %scope,
         ),
-        err,
     )]
     async fn add(
         &mut self,
-        rng: &mut (dyn RngCore + Send),
+        rng: &mut (dyn Rng + Send),
         clock: &dyn Clock,
         owner: PersonalSessionOwner,
         actor_user: &User,
@@ -307,7 +305,6 @@ impl PersonalSessionRepository for PgPersonalSessionRepository<'_> {
             %session.id,
             %session.scope,
         ),
-        err,
     )]
     async fn revoke(
         &mut self,
@@ -364,7 +361,6 @@ impl PersonalSessionRepository for PgPersonalSessionRepository<'_> {
         fields(
             db.query.text,
         ),
-        err,
     )]
     async fn revoke_bulk(
         &mut self,
@@ -431,7 +427,6 @@ impl PersonalSessionRepository for PgPersonalSessionRepository<'_> {
         fields(
             db.query.text,
         ),
-        err,
     )]
     async fn list(
         &mut self,
@@ -538,7 +533,6 @@ impl PersonalSessionRepository for PgPersonalSessionRepository<'_> {
         fields(
             db.query.text,
         ),
-        err,
     )]
     async fn count(&mut self, filter: PersonalSessionFilter<'_>) -> Result<usize, Self::Error> {
         let (sql, arguments) = Query::select()
@@ -580,7 +574,6 @@ impl PersonalSessionRepository for PgPersonalSessionRepository<'_> {
         fields(
             db.query.text,
         ),
-        err,
     )]
     async fn record_batch_activity(
         &mut self,

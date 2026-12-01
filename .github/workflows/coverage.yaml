@@ -1,3 +1,4 @@
+# Copyright 2025, 2026 Element Creations Ltd.
 # Copyright 2025 New Vector Ltd.
 #
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
@@ -25,11 +26,12 @@ jobs:
     runs-on: ubuntu-24.04
 
     permissions:
+      id-token: write
       contents: read
 
     steps:
       - name: Checkout the code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v6
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           persist-credentials: false
 
@@ -40,9 +42,11 @@ jobs:
         run: make coverage
 
       - name: Upload to codecov.io
-        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
-          token: ${{ secrets.CODECOV_TOKEN }}
+          use_oidc: true
+          fail_ci_if_error: true
+          disable_search: true
           files: policies/coverage.json
           flags: policies
 
@@ -56,22 +60,22 @@ jobs:
 
     steps:
       - name: Checkout the code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v6
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           persist-credentials: false
 
       - uses: ./.github/actions/build-frontend
-        env:
-          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
       - name: Test
         run: pnpm --filter mas-frontend run coverage
 
       - name: Upload to codecov.io
-        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          directory: frontend/coverage/
+          use_oidc: true
+          fail_ci_if_error: true
+          disable_search: true
+          files: frontend/coverage/lcov.info
           flags: frontend
 
   rust:
@@ -79,6 +83,7 @@ jobs:
     runs-on: ubuntu-24.04
 
     permissions:
+      id-token: write
       contents: read
 
     env:
@@ -102,45 +107,38 @@ jobs:
 
     steps:
       - name: Checkout the code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v6
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           persist-credentials: false
 
       - name: Install Rust toolchain
-        # Install the minimal toolchain, which includes rustc, rustdoc, and cargo.
-        #
-        # llvm-tools-preview installs some llvm tools, which are needed for `grcov` below.
-        # See https://github.com/rust-lang/rust/issues/85658 for stability tracking issue.
-        run: rustup toolchain install stable --profile minimal --component llvm-tools-preview
+        # `cargo-llvm-cov` needs the `llvm-profdata` and `llvm-cov` binaries from `llvm-tools`.
+        run: |
+          rustup toolchain install
+          rustup component add llvm-tools
 
       - name: Setup sccache
-        uses: mozilla-actions/sccache-action@9e7fa8a12102821edf02ca5dbea1acd0f89a2696 # v0.0.10
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
 
-      - name: Install grcov
-        uses: taiki-e/install-action@b8cecb83565409bcc297b2df6e77f030b2a468d5 # v2
+      - name: Install cargo-llvm-cov and nextest
+        uses: taiki-e/install-action@5488ac5a951645ce95062214902ac4b6bc1a1037 # v2
         with:
-          tool: grcov
+          tool: cargo-llvm-cov,cargo-nextest
 
       - uses: ./.github/actions/build-frontend
       - uses: ./.github/actions/build-policies
 
-      - name: Run test suite with profiling enabled
-        run: |
-          cargo test --no-fail-fast --workspace
+      - name: Run test suite with coverage
+        run: cargo llvm-cov nextest --workspace --no-fail-fast --lcov --output-path lcov.info
         env:
-          RUSTFLAGS: "-Cinstrument-coverage --cfg tokio_unstable"
-          LLVM_PROFILE_FILE: "cargo-test-%p-%m.profraw"
           DATABASE_URL: postgresql://postgres:postgres@localhost/postgres
           SQLX_OFFLINE: "1"
 
-      - name: Build grcov report
-        run: |
-          mkdir -p target/coverage
-          grcov . --binary-path ./target/debug/deps/ -s . -t lcov --branch --ignore-not-existing --ignore '../*' --ignore "/*" -o target/coverage/tests.lcov
-
       - name: Upload to codecov.io
-        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: target/coverage/*.lcov
+          use_oidc: true
+          fail_ci_if_error: true
+          disable_search: true
+          files: lcov.info
           flags: unit

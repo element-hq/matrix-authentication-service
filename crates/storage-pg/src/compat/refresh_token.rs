@@ -1,3 +1,4 @@
+// Copyright 2025, 2026 Element Creations Ltd.
 // Copyright 2024, 2025 New Vector Ltd.
 // Copyright 2023, 2024 The Matrix.org Foundation C.I.C.
 //
@@ -11,7 +12,7 @@ use mas_data_model::{
     UlidExt as _,
 };
 use mas_storage::compat::CompatRefreshTokenRepository;
-use rand::RngCore;
+use rand::Rng;
 use sqlx::PgConnection;
 use ulid::Ulid;
 use uuid::Uuid;
@@ -70,7 +71,6 @@ impl CompatRefreshTokenRepository for PgCompatRefreshTokenRepository<'_> {
             db.query.text,
             compat_refresh_token.id = %id,
         ),
-        err,
     )]
     async fn lookup(&mut self, id: Ulid) -> Result<Option<CompatRefreshToken>, Self::Error> {
         let res = sqlx::query_as!(
@@ -104,7 +104,6 @@ impl CompatRefreshTokenRepository for PgCompatRefreshTokenRepository<'_> {
         fields(
             db.query.text,
         ),
-        err,
     )]
     async fn find_by_token(
         &mut self,
@@ -144,11 +143,10 @@ impl CompatRefreshTokenRepository for PgCompatRefreshTokenRepository<'_> {
             %compat_session.id,
             user.id = %compat_session.user_id,
         ),
-        err,
     )]
     async fn add(
         &mut self,
-        rng: &mut (dyn RngCore + Send),
+        rng: &mut (dyn Rng + Send),
         clock: &dyn Clock,
         compat_session: &CompatSession,
         compat_access_token: &CompatAccessToken,
@@ -194,7 +192,6 @@ impl CompatRefreshTokenRepository for PgCompatRefreshTokenRepository<'_> {
             %successor_compat_refresh_token.id,
             compat_session.id = %compat_refresh_token.session_id,
         ),
-        err,
     )]
     async fn consume_and_replace(
         &mut self,

@@ -1,4 +1,4 @@
-// Copyright 2026 Element Creations Ltd.
+// Copyright 2025, 2026 Element Creations Ltd.
 // Copyright 2025 New Vector Ltd.
 //
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
@@ -44,13 +44,7 @@ impl SynapseConnection {
 
     fn builder(&self, method: Method, url: &str) -> reqwest::RequestBuilder {
         self.http_client
-            .request(
-                method,
-                self.endpoint
-                    .join(url)
-                    .map(String::from)
-                    .unwrap_or_default(),
-            )
+            .request(method, self.endpoint.join(url).map_or_default(String::from))
             .bearer_auth(&self.access_token)
     }
 
@@ -161,7 +155,7 @@ impl HomeserverConnection for SynapseConnection {
         &self.homeserver
     }
 
-    #[tracing::instrument(name = "homeserver.verify_token", skip_all, err(Debug))]
+    #[tracing::instrument(name = "homeserver.verify_token", skip_all)]
     async fn verify_token(&self, token: &str) -> Result<bool, anyhow::Error> {
         Ok(self.access_token == token)
     }
@@ -173,7 +167,6 @@ impl HomeserverConnection for SynapseConnection {
             matrix.homeserver = self.homeserver,
             matrix.localpart = localpart,
         ),
-        err(Debug),
     )]
     async fn query_user(&self, localpart: &str) -> Result<MatrixUser, anyhow::Error> {
         let mxid = self.mxid(localpart);
@@ -209,7 +202,6 @@ impl HomeserverConnection for SynapseConnection {
             matrix.homeserver = self.homeserver,
             matrix.localpart = localpart,
         ),
-        err(Debug),
     )]
     async fn is_localpart_available(&self, localpart: &str) -> Result<bool, anyhow::Error> {
         // Synapse will give us a M_UNKNOWN error if the localpart is not ASCII,
@@ -261,7 +253,6 @@ impl HomeserverConnection for SynapseConnection {
             matrix.localpart = request.localpart(),
             user.id = request.sub(),
         ),
-        err(Debug),
     )]
     async fn provision_user(&self, request: &ProvisionRequest) -> Result<bool, anyhow::Error> {
         let mut body = SynapseUser {
@@ -321,7 +312,6 @@ impl HomeserverConnection for SynapseConnection {
             matrix.localpart = localpart,
             matrix.device_id = device_id,
         ),
-        err(Debug),
     )]
     async fn upsert_device(
         &self,
@@ -372,7 +362,6 @@ impl HomeserverConnection for SynapseConnection {
             matrix.localpart = localpart,
             matrix.device_id = device_id,
         ),
-        err(Debug),
     )]
     async fn update_device_display_name(
         &self,
@@ -417,7 +406,6 @@ impl HomeserverConnection for SynapseConnection {
             matrix.localpart = localpart,
             matrix.device_id = device_id,
         ),
-        err(Debug),
     )]
     async fn delete_device(&self, localpart: &str, device_id: &str) -> Result<(), anyhow::Error> {
         let mxid = self.mxid(localpart);
@@ -454,7 +442,6 @@ impl HomeserverConnection for SynapseConnection {
             matrix.homeserver = self.homeserver,
             matrix.localpart = localpart,
         ),
-        err(Debug),
     )]
     async fn sync_devices(
         &self,
@@ -533,7 +520,6 @@ impl HomeserverConnection for SynapseConnection {
             matrix.localpart = localpart,
             erase = erase,
         ),
-        err(Debug),
     )]
     async fn delete_user(&self, localpart: &str, erase: bool) -> Result<(), anyhow::Error> {
         let mxid = self.mxid(localpart);
@@ -570,7 +556,6 @@ impl HomeserverConnection for SynapseConnection {
             matrix.homeserver = self.homeserver,
             matrix.localpart = localpart,
         ),
-        err(Debug),
     )]
     async fn reactivate_user(&self, localpart: &str) -> Result<(), anyhow::Error> {
         let mxid = self.mxid(localpart);
@@ -604,7 +589,6 @@ impl HomeserverConnection for SynapseConnection {
             matrix.localpart = localpart,
             matrix.displayname = displayname,
         ),
-        err(Debug),
     )]
     async fn set_displayname(
         &self,
@@ -644,7 +628,6 @@ impl HomeserverConnection for SynapseConnection {
             matrix.homeserver = self.homeserver,
             matrix.localpart = localpart,
         ),
-        err(Display),
     )]
     async fn unset_displayname(&self, localpart: &str) -> Result<(), anyhow::Error> {
         self.set_displayname(localpart, "").await
@@ -657,7 +640,6 @@ impl HomeserverConnection for SynapseConnection {
             matrix.homeserver = self.homeserver,
             matrix.localpart = localpart,
         ),
-        err(Debug),
     )]
     async fn allow_cross_signing_reset(&self, localpart: &str) -> Result<(), anyhow::Error> {
         let mxid = self.mxid(localpart);

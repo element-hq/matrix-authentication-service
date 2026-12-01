@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
 use mas_data_model::{Clock, UlidExt as _, UserEmail, UserRecoverySession, UserRecoveryTicket};
 use mas_storage::user::UserRecoveryRepository;
-use rand::RngCore;
+use rand::Rng;
 use sqlx::PgConnection;
 use ulid::Ulid;
 use uuid::Uuid;
@@ -88,7 +88,6 @@ impl UserRecoveryRepository for PgUserRecoveryRepository<'_> {
             db.query.text,
             user_recovery_session.id = %id,
         ),
-        err,
     )]
     async fn lookup_session(
         &mut self,
@@ -134,7 +133,7 @@ impl UserRecoveryRepository for PgUserRecoveryRepository<'_> {
     )]
     async fn add_session(
         &mut self,
-        rng: &mut (dyn RngCore + Send),
+        rng: &mut (dyn Rng + Send),
         clock: &dyn Clock,
         email: String,
         user_agent: String,
@@ -187,7 +186,6 @@ impl UserRecoveryRepository for PgUserRecoveryRepository<'_> {
             db.query.text,
             user_recovery_ticket.id = ticket,
         ),
-        err,
     )]
     async fn find_ticket(
         &mut self,
@@ -232,7 +230,7 @@ impl UserRecoveryRepository for PgUserRecoveryRepository<'_> {
     )]
     async fn add_ticket(
         &mut self,
-        rng: &mut (dyn RngCore + Send),
+        rng: &mut (dyn Rng + Send),
         clock: &dyn Clock,
         user_recovery_session: &UserRecoverySession,
         user_email: &UserEmail,
@@ -290,7 +288,6 @@ impl UserRecoveryRepository for PgUserRecoveryRepository<'_> {
             %user_recovery_session.id,
             %user_recovery_session.email,
         ),
-        err,
     )]
     async fn consume_ticket(
         &mut self,
@@ -337,7 +334,6 @@ impl UserRecoveryRepository for PgUserRecoveryRepository<'_> {
             until = %until,
             limit = limit,
         ),
-        err,
     )]
     async fn cleanup(
         &mut self,

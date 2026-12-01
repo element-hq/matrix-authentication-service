@@ -20,7 +20,7 @@ use opentelemetry::{
     KeyValue,
     metrics::{Counter, Histogram, UpDownCounter},
 };
-use rand::{Rng, RngCore, distributions::Uniform};
+use rand::{Rng, RngExt, distr::Uniform};
 use serde::de::DeserializeOwned;
 use sqlx::{
     Acquire, Either,
@@ -55,6 +55,8 @@ impl JobContext {
             job.id = %self.id,
             job.queue.name = self.queue_name,
             job.attempt = self.attempt,
+            sentry.name = self.queue_name,
+            sentry.op = "queue.process",
         );
 
         span.add_link(self.metadata.span_context());
@@ -472,7 +474,8 @@ impl QueueWorker {
         // This is to make sure we wake up every second to do the maintenance tasks
         // We add a little bit of random jitter to the duration, so that we don't get
         // fully synced workers waking up at the same time after each notification
-        let sleep_duration = rng.sample(Uniform::new(MIN_SLEEP_DURATION, MAX_SLEEP_DURATION));
+        let sleep_duration =
+            rng.sample(Uniform::new(MIN_SLEEP_DURATION, MAX_SLEEP_DURATION).expect("valid range"));
         let wakeup_sleep = tokio::time::sleep(sleep_duration);
 
         tokio::select! {
@@ -558,7 +561,7 @@ impl QueueWorker {
         // Compute how many jobs we should fetch at most
         let max_jobs_to_fetch = MAX_CONCURRENT_JOBS
             .saturating_sub(self.tracker.running_jobs())
-            .max(MAX_JOBS_TO_FETCH);
+            .min(MAX_JOBS_TO_FETCH);
 
         if max_jobs_to_fetch == 0 {
             tracing::warn!("Internal job queue is full, not fetching any new jobs");
@@ -652,7 +655,7 @@ impl QueueWorker {
         let locked = match locked {
             Either::Left(locked) => locked,
             Either::Right(txn) => {
-                tracing::error!("Another worker has the leader lock, aborting");
+                tracing::warn!("Another worker has the leader lock, aborting");
                 txn.rollback()
                     .await
                     .map_err(QueueRunnerError::CommitTransaction)?;
@@ -874,9 +877,11 @@ impl JobTracker {
         let task = {
             let log_context = LogContext::new(format!("job-{}", context.queue_name));
             let context = context.clone();
-            let span = context.span();
-            log_context
-                .run(async move || {
+            log_context.run(move || {
+                // Creating the span within the log context makes it the root
+                // span of the Sentry hub of the job, and so its own transaction
+                let span = context.span();
+                async move {
                     // We should never crash, but in case we do, we do that in the task and
                     // don't crash the worker
                     let job = factory.expect("unknown job factory")(payload);
@@ -957,7 +962,7 @@ impl JobTracker {
                             error,
                         }) if context.attempt < MAX_ATTEMPTS => {
                             let delay = retry_delay(context.attempt);
-                            tracing::warn!(
+                            tracing::error!(
                                 error = &**error as &dyn std::error::Error,
                                 job.id = %context.id,
                                 job.queue.name = %context.queue_name,
@@ -982,8 +987,9 @@ impl JobTracker {
                     }
 
                     (context_stats.elapsed, result)
-                })
+                }
                 .instrument(span)
+            })
         };
 
         self.in_flight_jobs.add(
@@ -1026,7 +1032,7 @@ impl JobTracker {
     /// already finished jobs.
     async fn process_jobs<E: std::error::Error + Send + Sync + 'static>(
         &mut self,
-        rng: &mut (dyn RngCore + Send),
+        rng: &mut (dyn Rng + Send),
         clock: &dyn Clock,
         repo: &mut dyn RepositoryAccess<Error = E>,
         blocking: bool,

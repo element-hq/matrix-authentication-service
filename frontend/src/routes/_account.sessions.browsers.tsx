@@ -104,6 +104,9 @@ export const Route = createFileRoute("/_account/sessions/browsers")({
   loader: ({ context, deps: { inactive, pagination } }) =>
     context.queryClient.ensureQueryData(query(pagination, inactive)),
 
+  staticData: {
+    title: (t) => t("frontend.browser_sessions_overview.heading"),
+  },
   component: BrowserSessions,
 });
 

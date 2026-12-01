@@ -14,8 +14,10 @@ use mas_storage::{
     upstream_oauth2::{UpstreamOAuthLinkFilter, UpstreamOAuthLinkRepository},
 };
 use opentelemetry_semantic_conventions::trace::DB_QUERY_TEXT;
-use rand::RngCore;
-use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query, enum_def};
+use rand::Rng;
+use sea_query::{
+    Expr, ExprTrait, PostgresQueryBuilder, Query, enum_def, extension::postgres::PgExpr as _,
+};
 use sea_query_sqlx::SqlxBinder;
 use sqlx::PgConnection;
 use tracing::Instrument;
@@ -114,6 +116,13 @@ impl Filter for UpstreamOAuthLinkFilter<'_> {
             .add_option(self.subject().map(|subject| {
                 Expr::col((UpstreamOAuthLinks::Table, UpstreamOAuthLinks::Subject)).eq(subject)
             }))
+            .add_option(self.human_account_name().map(|human_account_name| {
+                Expr::col((
+                    UpstreamOAuthLinks::Table,
+                    UpstreamOAuthLinks::HumanAccountName,
+                ))
+                .ilike(format!("%{human_account_name}%"))
+            }))
     }
 }
 
@@ -128,7 +137,6 @@ impl UpstreamOAuthLinkRepository for PgUpstreamOAuthLinkRepository<'_> {
             db.query.text,
             upstream_oauth_link.id = %id,
         ),
-        err,
     )]
     async fn lookup(&mut self, id: Ulid) -> Result<Option<UpstreamOAuthLink>, Self::Error> {
         let res = sqlx::query_as!(
@@ -164,7 +172,6 @@ impl UpstreamOAuthLinkRepository for PgUpstreamOAuthLinkRepository<'_> {
             upstream_oauth_provider.issuer = upstream_oauth_provider.issuer,
             %upstream_oauth_provider.client_id,
         ),
-        err,
     )]
     async fn find_by_subject(
         &mut self,
@@ -208,11 +215,10 @@ impl UpstreamOAuthLinkRepository for PgUpstreamOAuthLinkRepository<'_> {
             upstream_oauth_provider.issuer = upstream_oauth_provider.issuer,
             %upstream_oauth_provider.client_id,
         ),
-        err,
     )]
     async fn add(
         &mut self,
-        rng: &mut (dyn RngCore + Send),
+        rng: &mut (dyn Rng + Send),
         clock: &dyn Clock,
         upstream_oauth_provider: &UpstreamOAuthProvider,
         subject: String,
@@ -263,7 +269,6 @@ impl UpstreamOAuthLinkRepository for PgUpstreamOAuthLinkRepository<'_> {
             %user.id,
             %user.username,
         ),
-        err,
     )]
     async fn associate_to_user(
         &mut self,
@@ -292,7 +297,6 @@ impl UpstreamOAuthLinkRepository for PgUpstreamOAuthLinkRepository<'_> {
         fields(
             db.query.text,
         ),
-        err,
     )]
     async fn list(
         &mut self,
@@ -360,7 +364,6 @@ impl UpstreamOAuthLinkRepository for PgUpstreamOAuthLinkRepository<'_> {
         fields(
             db.query.text,
         ),
-        err,
     )]
     async fn count(&mut self, filter: UpstreamOAuthLinkFilter<'_>) -> Result<usize, Self::Error> {
         let (sql, arguments) = Query::select()
@@ -394,7 +397,6 @@ impl UpstreamOAuthLinkRepository for PgUpstreamOAuthLinkRepository<'_> {
             upstream_oauth_link.provider_id,
             %upstream_oauth_link.subject,
         ),
-        err,
     )]
     async fn remove(
         &mut self,
@@ -453,7 +455,6 @@ impl UpstreamOAuthLinkRepository for PgUpstreamOAuthLinkRepository<'_> {
             until = %until,
             limit = limit,
         ),
-        err,
     )]
     async fn cleanup_orphaned(
         &mut self,

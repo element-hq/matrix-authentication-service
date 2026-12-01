@@ -1,3 +1,4 @@
+// Copyright 2025, 2026 Element Creations Ltd.
 // Copyright 2024, 2025 New Vector Ltd.
 // Copyright 2024 The Matrix.org Foundation C.I.C.
 //
@@ -52,7 +53,7 @@ const QUERY = graphql(/* GraphQL */ `
     }
 
     siteConfig {
-      ...PasswordCreationDoubleInput_siteConfig
+      minimumPasswordComplexity
     }
   }
 `);
@@ -64,6 +65,7 @@ const query = queryOptions({
 
 export const Route = createFileRoute("/password/change/")({
   loader: ({ context }) => context.queryClient.ensureQueryData(query),
+  staticData: { title: (t) => t("frontend.password_change.title") },
   component: ChangePassword,
 });
 
@@ -183,7 +185,7 @@ function ChangePassword(): React.ReactNode {
           <Separator />
 
           <PasswordCreationDoubleInput
-            siteConfig={siteConfig}
+            minimumPasswordComplexity={siteConfig.minimumPasswordComplexity}
             forceShowNewPasswordInvalid={
               (mutation.data &&
                 mutation.data.status === "INVALID_NEW_PASSWORD") ||

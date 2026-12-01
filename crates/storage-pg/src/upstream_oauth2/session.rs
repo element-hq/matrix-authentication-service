@@ -16,7 +16,7 @@ use mas_storage::{
     pagination::Node,
     upstream_oauth2::{UpstreamOAuthSessionFilter, UpstreamOAuthSessionRepository},
 };
-use rand::RngCore;
+use rand::Rng;
 use sea_query::{
     Expr, ExprTrait, PostgresQueryBuilder, Query, enum_def, extension::postgres::PgExpr,
 };
@@ -201,7 +201,6 @@ impl UpstreamOAuthSessionRepository for PgUpstreamOAuthSessionRepository<'_> {
             db.query.text,
             upstream_oauth_provider.id = %id,
         ),
-        err,
     )]
     async fn lookup(
         &mut self,
@@ -249,11 +248,10 @@ impl UpstreamOAuthSessionRepository for PgUpstreamOAuthSessionRepository<'_> {
             %upstream_oauth_provider.client_id,
             upstream_oauth_authorization_session.id,
         ),
-        err,
     )]
     async fn add(
         &mut self,
-        rng: &mut (dyn RngCore + Send),
+        rng: &mut (dyn Rng + Send),
         clock: &dyn Clock,
         upstream_oauth_provider: &UpstreamOAuthProvider,
         state_str: String,
@@ -312,7 +310,6 @@ impl UpstreamOAuthSessionRepository for PgUpstreamOAuthSessionRepository<'_> {
             %upstream_oauth_authorization_session.id,
             %upstream_oauth_link.id,
         ),
-        err,
     )]
     async fn complete_with_link(
         &mut self,
@@ -371,7 +368,6 @@ impl UpstreamOAuthSessionRepository for PgUpstreamOAuthSessionRepository<'_> {
             db.query.text,
             %upstream_oauth_authorization_session.id,
         ),
-        err,
     )]
     async fn consume(
         &mut self,
@@ -408,7 +404,6 @@ impl UpstreamOAuthSessionRepository for PgUpstreamOAuthSessionRepository<'_> {
         fields(
             db.query.text,
         ),
-        err,
     )]
     async fn list(
         &mut self,
@@ -543,7 +538,6 @@ impl UpstreamOAuthSessionRepository for PgUpstreamOAuthSessionRepository<'_> {
         fields(
             db.query.text,
         ),
-        err,
     )]
     async fn count(
         &mut self,
@@ -580,7 +574,6 @@ impl UpstreamOAuthSessionRepository for PgUpstreamOAuthSessionRepository<'_> {
             until = %until,
             limit = limit,
         ),
-        err,
     )]
     async fn cleanup_orphaned(
         &mut self,

@@ -1,18 +1,23 @@
-// Copyright 2026 Element Creations Ltd.
+// Copyright 2025, 2026 Element Creations Ltd.
 // Copyright 2024, 2025 New Vector Ltd.
 // Copyright 2022-2024 The Matrix.org Foundation C.I.C.
 //
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 // Please see LICENSE files in the repository root for full details.
 
-#![allow(clippy::module_name_repetitions)]
+#![allow(
+    clippy::module_name_repetitions,
+    // async-graphql's `#[Object]` requires resolvers to be `async fn`, and its
+    // `Enum` derive emits async trait impls without awaits
+    clippy::unused_async_trait_impl,
+)]
 
 use std::{net::IpAddr, ops::Deref, sync::Arc};
 
 use async_graphql::{
     EmptySubscription, InputObject,
     extensions::Tracing,
-    http::{GraphQLPlaygroundConfig, MultipartOptions, playground_source},
+    http::MultipartOptions,
     parser::types::{DocumentOperations, OperationType},
 };
 use axum::{
@@ -20,7 +25,7 @@ use axum::{
     body::Body,
     extract::{RawQuery, State as AxumState},
     http::StatusCode,
-    response::{Html, IntoResponse, Response},
+    response::{IntoResponse, Response},
 };
 use axum_extra::typed_header::TypedHeader;
 use chrono::{DateTime, Utc};
@@ -28,8 +33,7 @@ use futures_util::TryStreamExt;
 use headers::{Authorization, ContentType, HeaderValue, authorization::Bearer};
 use hyper::header::CACHE_CONTROL;
 use mas_axum_utils::{
-    InternalError, RecordAsRequester, SessionInfo, SessionInfoExt, cookies::CookieJar,
-    sentry::SentryEventID,
+    InternalError, RecordAsRequester, SessionInfo, SessionInfoExt, cookies::CookieJar, record_error,
 };
 use mas_data_model::{
     BoxClock, BoxRng, BrowserSession, Clock, Session, SiteConfig, SystemClock, User,
@@ -41,7 +45,7 @@ use mas_storage::{BoxRepository, BoxRepositoryFactory, RepositoryError};
 use opentelemetry_semantic_conventions::trace::{
     GRAPHQL_DOCUMENT, GRAPHQL_OPERATION_NAME, GRAPHQL_OPERATION_TYPE,
 };
-use rand::{SeedableRng, thread_rng};
+use rand::{SeedableRng, rng};
 use rand_chacha::ChaChaRng;
 use state::has_session_ended;
 use tracing::{Instrument, info_span};
@@ -120,9 +124,9 @@ impl state::State for GraphQLState {
 
     fn rng(&self) -> BoxRng {
         #[expect(clippy::disallowed_methods)]
-        let rng = thread_rng();
+        let mut rng = rng();
 
-        let rng = ChaChaRng::from_rng(rng).expect("Failed to seed rng");
+        let rng = ChaChaRng::from_rng(&mut rng);
         Box::new(rng)
     }
 }
@@ -259,7 +263,7 @@ impl_from_error_for_route!(mas_storage::RepositoryError);
 
 impl IntoResponse for RouteError {
     fn into_response(self) -> Response {
-        let event_id = sentry::capture_error(&self);
+        let sentry_event_id = record_error!(self, Self::Internal(_) | Self::LoadFailed);
 
         let response = match self {
             e @ (Self::Internal(_) | Self::LoadFailed) => {
@@ -299,7 +303,7 @@ impl IntoResponse for RouteError {
             }
         };
 
-        (SentryEventID::from(event_id), response).into_response()
+        (sentry_event_id, response).into_response()
     }
 }
 
@@ -384,6 +388,49 @@ async fn get_requester(
     Ok(requester)
 }
 
+/// Log the errors of a GraphQL response which were caused by an internal
+/// error, so that they get reported to Sentry.
+///
+/// Resolvers return internal errors through `?` on an [`anyhow::Error`] or a
+/// [`mas_storage::RepositoryError`], which async-graphql keeps as the error
+/// source. Other errors are user-facing and only logged by the tracing
+/// extension, so a new internal error type reaching a resolver through `?`
+/// has to be added here to be reported.
+fn record_internal_errors(response: &async_graphql::Response) {
+    for error in &response.errors {
+        let Some(source) = error.source.as_deref() else {
+            continue;
+        };
+
+        let source: &(dyn std::error::Error + 'static) =
+            if let Some(err) = source.downcast_ref::<anyhow::Error>() {
+                err.as_ref()
+            } else if let Some(err) = source.downcast_ref::<mas_storage::RepositoryError>() {
+                err
+            } else {
+                continue;
+            };
+
+        // Build a string of the path to where the error was, like "users.nodes.id",
+        // leaving out the array indices in the path if any.
+        let path = error
+            .path
+            .iter()
+            .filter_map(|segment| match segment {
+                async_graphql::PathSegment::Field(name) => Some(name.as_str()),
+                async_graphql::PathSegment::Index(_) => None,
+            })
+            .collect::<Vec<_>>()
+            .join(".");
+
+        tracing::error!(
+            error = source,
+            tags.graphql.path = path,
+            "Internal error while resolving a GraphQL request"
+        );
+    }
+}
+
 pub async fn post(
     AxumState(schema): AxumState<Schema>,
     Extension(ExtraRouterParameters {
@@ -427,9 +474,10 @@ pub async fn post(
 
     let (span, operation) = span_and_operation_for_graphql_request(&mut request);
     let mut response = schema.execute(request).instrument(span).await;
+    record_internal_errors(&response);
 
     if has_session_ended(&mut response) {
-        let session_info = session_info.mark_session_ended();
+        let session_info = session_info.mark_session_ended(clock.now());
         cookie_jar = cookie_jar.update_session_info(&session_info);
     }
 
@@ -484,9 +532,10 @@ pub async fn get(
 
     let (span, operation) = span_and_operation_for_graphql_request(&mut request);
     let mut response = schema.execute(request).instrument(span).await;
+    record_internal_errors(&response);
 
     if has_session_ended(&mut response) {
-        let session_info = session_info.mark_session_ended();
+        let session_info = session_info.mark_session_ended(clock.now());
         cookie_jar = cookie_jar.update_session_info(&session_info);
     }
 
@@ -504,12 +553,6 @@ pub async fn get(
         cookie_jar,
         Extension(operation),
         Json(response),
-    ))
-}
-
-pub async fn playground() -> impl IntoResponse {
-    Html(playground_source(
-        GraphQLPlaygroundConfig::new("/graphql").with_setting("request.credentials", "include"),
     ))
 }
 
@@ -669,10 +712,6 @@ impl RequestingEntity {
             Self::BrowserSession(_) | Self::Anonymous => false,
         }
     }
-
-    fn is_unauthenticated(&self) -> bool {
-        matches!(self, Self::Anonymous)
-    }
 }
 
 impl From<BrowserSession> for RequestingEntity {
@@ -686,7 +725,7 @@ where
     T: Into<RequestingEntity>,
 {
     fn from(session: Option<T>) -> Self {
-        session.map(Into::into).unwrap_or_default()
+        session.map_or_default(Into::into)
     }
 }
 

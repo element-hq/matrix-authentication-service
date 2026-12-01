@@ -25,10 +25,10 @@ pub use self::{
 #[cfg(test)]
 mod tests {
     use chrono::Duration;
-    use mas_data_model::{AuthorizationCode, Clock, UlidExt as _, clock::MockClock};
+    use mas_data_model::{AuthorizationCode, Client, Clock, UlidExt as _, clock::MockClock};
     use mas_iana::oauth::OAuthClientAuthenticationMethod;
     use mas_storage::{
-        Pagination,
+        BoxRepository, Pagination,
         oauth2::{
             OAuth2ClientFilter, OAuth2DeviceCodeGrantParams, OAuth2SessionFilter,
             OAuth2SessionRepository,
@@ -64,9 +64,9 @@ mod tests {
         assert_eq!(client, None);
 
         // Create a client
-        let client = repo
+        let (client, _) = repo
             .oauth2_client()
-            .add(
+            .add_or_reuse(
                 &mut rng,
                 &clock,
                 vec!["https://example.com/redirect".parse().unwrap()],
@@ -184,11 +184,19 @@ mod tests {
             .await
             .unwrap();
 
+        // mark the grant as fulfilled with the browser session
+        let grant = repo
+            .oauth2_authorization_grant()
+            .fulfill(&clock, &user_session, grant)
+            .await
+            .unwrap();
+        assert!(grant.is_fulfilled());
+
         // Lookup a non-existing session
         let session = repo.oauth2_session().lookup(Ulid::nil()).await.unwrap();
         assert_eq!(session, None);
 
-        // Create an OAuth session
+        // Create an OAuth session at exchange time
         let session = repo
             .oauth2_session()
             .add_from_browser_session(
@@ -201,13 +209,13 @@ mod tests {
             .await
             .unwrap();
 
-        // Mark the grant as fulfilled
+        // Mark the grant as exchanged with the `OAuth2` session
         let grant = repo
             .oauth2_authorization_grant()
-            .fulfill(&clock, &session, grant)
+            .exchange(&clock, grant, &session)
             .await
             .unwrap();
-        assert!(grant.is_fulfilled());
+        assert!(grant.is_exchanged());
 
         // Lookup the same session by id
         let session_lookup = repo
@@ -217,14 +225,6 @@ mod tests {
             .unwrap()
             .expect("session not found");
         assert_eq!(session, session_lookup);
-
-        // Mark the grant as exchanged
-        let grant = repo
-            .oauth2_authorization_grant()
-            .exchange(&clock, grant)
-            .await
-            .unwrap();
-        assert!(grant.is_exchanged());
 
         // Lookup a non-existing token
         let token = repo
@@ -414,9 +414,9 @@ mod tests {
             .unwrap();
 
         // Create two clients
-        let client1 = repo
+        let (client1, _) = repo
             .oauth2_client()
-            .add(
+            .add_or_reuse(
                 &mut rng,
                 &clock,
                 vec!["https://first.example.com/redirect".parse().unwrap()],
@@ -439,9 +439,9 @@ mod tests {
             )
             .await
             .unwrap();
-        let client2 = repo
+        let (client2, _) = repo
             .oauth2_client()
-            .add(
+            .add_or_reuse(
                 &mut rng,
                 &clock,
                 vec!["https://second.example.com/redirect".parse().unwrap()],
@@ -748,9 +748,9 @@ mod tests {
             .add(&mut rng, &clock, &user, None)
             .await
             .unwrap();
-        let client = repo
+        let (client, _) = repo
             .oauth2_client()
-            .add(
+            .add_or_reuse(
                 &mut rng,
                 &clock,
                 vec!["https://example.com/redirect".parse().unwrap()],
@@ -849,9 +849,9 @@ mod tests {
         // Provision three clients
         let mut clients = Vec::new();
         for label in ["first", "second", "third"] {
-            let client = repo
+            let (client, _) = repo
                 .oauth2_client()
-                .add(
+                .add_or_reuse(
                     &mut rng,
                     &clock,
                     vec![
@@ -957,7 +957,7 @@ mod tests {
             .list(filter, pagination)
             .await
             .unwrap();
-        assert!(list.edges.is_empty());
+        assert_eq!(list.edges, []);
         assert_eq!(repo.oauth2_session().count(filter).await.unwrap(), 0);
     }
 
@@ -969,9 +969,9 @@ mod tests {
         let mut repo = PgRepository::from_pool(&pool).await.unwrap().boxed();
 
         // Provision a client
-        let client = repo
+        let (client, _) = repo
             .oauth2_client()
-            .add(
+            .add_or_reuse(
                 &mut rng,
                 &clock,
                 vec!["https://example.com/redirect".parse().unwrap()],
@@ -1207,13 +1207,13 @@ mod tests {
             .list(filter, Pagination::first(10))
             .await
             .unwrap();
-        assert!(page.edges.is_empty());
+        assert_eq!(page.edges, []);
         assert!(!page.has_next_page);
 
         // Add a couple of clients
-        let client1 = repo
+        let (client1, _) = repo
             .oauth2_client()
-            .add(
+            .add_or_reuse(
                 &mut rng,
                 &clock,
                 vec!["https://first.example.com/redirect".parse().unwrap()],
@@ -1238,9 +1238,9 @@ mod tests {
             .unwrap();
         clock.advance(Duration::try_minutes(1).unwrap());
 
-        let client2 = repo
+        let (client2, _) = repo
             .oauth2_client()
-            .add(
+            .add_or_reuse(
                 &mut rng,
                 &clock,
                 vec!["https://second.example.com/redirect".parse().unwrap()],
@@ -1282,6 +1282,7 @@ mod tests {
             .upsert_static(
                 static_id,
                 Some("Static client".to_owned()),
+                None,
                 OAuthClientAuthenticationMethod::None,
                 None,
                 None,
@@ -1362,9 +1363,9 @@ mod tests {
         let mut repo = PgRepository::from_pool(&pool).await.unwrap().boxed();
 
         // A client supporting authorization_code (+ refresh_token)
-        let auth_code_client = repo
+        let (auth_code_client, _) = repo
             .oauth2_client()
-            .add(
+            .add_or_reuse(
                 &mut rng,
                 &clock,
                 vec!["https://code.example.com/redirect".parse().unwrap()],
@@ -1389,9 +1390,9 @@ mod tests {
             .unwrap();
 
         // A client supporting only client_credentials
-        let client_credentials_client = repo
+        let (client_credentials_client, _) = repo
             .oauth2_client()
-            .add(
+            .add_or_reuse(
                 &mut rng,
                 &clock,
                 vec![],
@@ -1458,9 +1459,9 @@ mod tests {
         let mut repo = PgRepository::from_pool(&pool).await.unwrap().boxed();
 
         // A client that will have an active session
-        let with_session = repo
+        let (with_session, _) = repo
             .oauth2_client()
-            .add(
+            .add_or_reuse(
                 &mut rng,
                 &clock,
                 vec![],
@@ -1485,9 +1486,9 @@ mod tests {
             .unwrap();
 
         // A client without any session
-        let without_session = repo
+        let (without_session, _) = repo
             .oauth2_client()
-            .add(
+            .add_or_reuse(
                 &mut rng,
                 &clock,
                 vec![],
@@ -1551,5 +1552,73 @@ mod tests {
         assert_eq!(repo.oauth2_client().count(filter).await.unwrap(), 0);
         let filter = OAuth2ClientFilter::new().with_active_sessions(false);
         assert_eq!(repo.oauth2_client().count(filter).await.unwrap(), 2);
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn test_add_client_with_concurrent_metadata_digest(pool: PgPool) {
+        async fn add(
+            repo: &mut BoxRepository,
+            rng: &mut ChaChaRng,
+            clock: &MockClock,
+        ) -> (Client, bool) {
+            repo.oauth2_client()
+                .add_or_reuse(
+                    rng,
+                    clock,
+                    vec!["https://example.com/redirect".parse().unwrap()],
+                    Some("digest".to_owned()),
+                    None,
+                    None,
+                    vec![GrantType::AuthorizationCode],
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+                .await
+                .unwrap()
+        }
+
+        let clock = MockClock::default();
+        let mut repo1 = PgRepository::from_pool(&pool).await.unwrap().boxed();
+        let mut repo2 = PgRepository::from_pool(&pool).await.unwrap().boxed();
+
+        let (client1, created) = add(&mut repo1, &mut ChaChaRng::seed_from_u64(1), &clock).await;
+        assert!(created);
+        assert_eq!(client1.metadata_digest.as_deref(), Some("digest"));
+
+        // The second insert either waits for the first transaction or sees its
+        // committed row
+        let second = tokio::spawn(async move {
+            let client = add(
+                &mut repo2,
+                &mut ChaChaRng::seed_from_u64(2),
+                &MockClock::default(),
+            )
+            .await;
+            repo2.save().await.unwrap();
+            client
+        });
+        repo1.save().await.unwrap();
+        let (client2, created) = second.await.unwrap();
+
+        assert!(!created);
+        assert_eq!(client1.id, client2.id);
+        let mut repo = PgRepository::from_pool(&pool).await.unwrap().boxed();
+        assert_eq!(
+            repo.oauth2_client()
+                .count(OAuth2ClientFilter::new())
+                .await
+                .unwrap(),
+            1
+        );
     }
 }

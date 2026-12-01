@@ -1,4 +1,5 @@
 {#
+Copyright 2025, 2026 Element Creations Ltd.
 Copyright 2025 New Vector Ltd.
 
 SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
@@ -6,6 +7,10 @@ Please see LICENSE files in the repository root for full details.
 -#}
 
 {% extends "base.html" %}
+
+{% block title -%}
+  {{ _("app.page_title", page=_("mas.account.locked.heading"), service=branding.service_name) }}
+{%- endblock title %}
 
 {% block content %}
   <main class="flex flex-col gap-6">
@@ -20,7 +25,7 @@ Please see LICENSE files in the repository root for full details.
         <p class="text">{{ _("mas.account.locked.description", mxid=mxid) }}</p>
       </div>
 
-      {{ logout.button(text=_("action.sign_in"), csrf_token=csrf_token) }}
+      {{ logout.button(text=_("action.sign_in"), csrf_token=csrf_token, post_logout_action=post_logout_action|default({})) }}
     </header>
   </main>
 {% endblock %}

@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
 use mas_data_model::{AccessToken, AccessTokenState, Clock, Session, UlidExt as _};
 use mas_storage::oauth2::OAuth2AccessTokenRepository;
-use rand::RngCore;
+use rand::Rng;
 use sqlx::PgConnection;
 use ulid::Ulid;
 use uuid::Uuid;
@@ -95,7 +95,6 @@ impl OAuth2AccessTokenRepository for PgOAuth2AccessTokenRepository<'_> {
         fields(
             db.query.text,
         ),
-        err,
     )]
     async fn find_by_token(
         &mut self,
@@ -135,11 +134,10 @@ impl OAuth2AccessTokenRepository for PgOAuth2AccessTokenRepository<'_> {
             client.id = %session.client_id,
             access_token.id,
         ),
-        err,
     )]
     async fn add(
         &mut self,
-        rng: &mut (dyn RngCore + Send),
+        rng: &mut (dyn Rng + Send),
         clock: &dyn Clock,
         session: &Session,
         access_token: String,
@@ -187,7 +185,6 @@ impl OAuth2AccessTokenRepository for PgOAuth2AccessTokenRepository<'_> {
             session.id = %access_token.session_id,
             %access_token.id,
         ),
-        err,
     )]
     async fn revoke(
         &mut self,
@@ -223,7 +220,6 @@ impl OAuth2AccessTokenRepository for PgOAuth2AccessTokenRepository<'_> {
             session.id = %access_token.session_id,
             %access_token.id,
         ),
-        err,
     )]
     async fn mark_used(
         &mut self,
@@ -259,7 +255,6 @@ impl OAuth2AccessTokenRepository for PgOAuth2AccessTokenRepository<'_> {
             until = %until,
             limit = limit,
         ),
-        err,
     )]
     async fn cleanup_revoked(
         &mut self,
@@ -316,7 +311,6 @@ impl OAuth2AccessTokenRepository for PgOAuth2AccessTokenRepository<'_> {
             until = %until,
             limit = limit,
         ),
-        err,
     )]
     async fn cleanup_expired(
         &mut self,

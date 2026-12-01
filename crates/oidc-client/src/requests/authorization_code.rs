@@ -1,3 +1,4 @@
+// Copyright 2025, 2026 Element Creations Ltd.
 // Copyright 2024, 2025 New Vector Ltd.
 // Copyright 2022-2024 Kévin Commaille.
 //
@@ -25,8 +26,8 @@ use oauth2_types::{
     scope::{OPENID, Scope},
 };
 use rand::{
-    Rng,
-    distributions::{Alphanumeric, DistString},
+    RngExt,
+    distr::{Alphanumeric, SampleString},
 };
 use serde::Serialize;
 use url::Url;
@@ -214,7 +215,7 @@ struct FullAuthorizationRequest {
 /// Build the authorization request.
 fn build_authorization_request(
     authorization_data: AuthorizationRequestData,
-    rng: &mut impl Rng,
+    rng: &mut impl RngExt,
 ) -> Result<(FullAuthorizationRequest, AuthorizationValidationData), AuthorizationError> {
     let AuthorizationRequestData {
         client_id,
@@ -327,7 +328,7 @@ fn build_authorization_request(
 pub fn build_authorization_url(
     authorization_endpoint: Url,
     authorization_data: AuthorizationRequestData,
-    rng: &mut impl Rng,
+    rng: &mut impl RngExt,
 ) -> Result<(Url, AuthorizationValidationData), AuthorizationError> {
     tracing::debug!(
         scope = ?authorization_data.scope,
@@ -342,10 +343,7 @@ pub fn build_authorization_url(
     let mut authorization_url = authorization_endpoint;
 
     // Add our parameters to the query, because the URL might already have one.
-    let mut full_query = authorization_url
-        .query()
-        .map(ToOwned::to_owned)
-        .unwrap_or_default();
+    let mut full_query = authorization_url.query().map_or_default(ToOwned::to_owned);
     if !full_query.is_empty() {
         full_query.push('&');
     }
@@ -403,7 +401,7 @@ pub async fn access_token_with_authorization_code(
     validation_data: AuthorizationValidationData,
     id_token_verification_data: Option<JwtVerificationData<'_>>,
     now: DateTime<Utc>,
-    rng: &mut impl Rng,
+    rng: &mut impl RngExt,
 ) -> Result<(AccessTokenResponse, Option<IdToken<'static>>), TokenAuthorizationCodeError> {
     tracing::debug!("Exchanging authorization code for access token...");
 

@@ -258,6 +258,14 @@
             "null"
           ]
         },
+        "client_uri": {
+          "description": "Client URL for user-facing information about the client",
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uri"
+        },
         "client_secret_file": {
           "description": "Path to the file containing the client secret. The client secret is used\nby the `client_secret_basic`, `client_secret_post` and\n`client_secret_jwt` authentication methods.",
           "type": [
@@ -839,17 +847,13 @@
           "description": "GraphQL endpoint",
           "type": "object",
           "properties": {
-            "playground": {
-              "description": "Enabled the GraphQL playground",
-              "type": "boolean"
+            "name": {
+              "type": "string",
+              "const": "graphql"
             },
             "undocumented_oauth2_access": {
               "description": "Allow access for OAuth 2.0 clients (undocumented)",
               "type": "boolean"
-            },
-            "name": {
-              "type": "string",
-              "const": "graphql"
             }
           },
           "required": [
@@ -886,13 +890,13 @@
           "description": "Static files",
           "type": "object",
           "properties": {
-            "path": {
-              "description": "Path to the directory to serve.",
-              "type": "string"
-            },
             "name": {
               "type": "string",
               "const": "assets"
+            },
+            "path": {
+              "description": "Path to the directory to serve.",
+              "type": "string"
             }
           },
           "required": [
@@ -979,6 +983,16 @@
             "socket": {
               "description": "Path to the socket",
               "type": "string"
+            },
+            "mode": {
+              "description": "Permissions to use for the socket. Defaults to the process's umask.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "examples": [
+                "600"
+              ]
             }
           },
           "required": [
@@ -1122,6 +1136,13 @@
         },
         "password": {
           "description": "Password to be used if the server demands password authentication\n\nThis must not be specified if `uri` is specified.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "password_file": {
+          "description": "Path to the password to be used if the server demands password\nauthentication\n\nThis must not be specified if the `password` or `uri` option is\nspecified.",
           "type": [
             "string",
             "null"
@@ -1469,7 +1490,7 @@
           "maximum": 1.0
         },
         "traces_sample_rate": {
-          "description": "Sample rate for tracing transactions\n\nDefaults to `0.0` if not set.",
+          "description": "Sample rate for tracing transactions\n\nTracing is disabled if not set. A rate of `0.0` still records the\ntransactions of requests with a sampled `sentry-trace` header.",
           "type": [
             "number",
             "null"
@@ -1567,14 +1588,21 @@
           "maximum": 65535
         },
         "username": {
-          "description": "SMTP transport: Username for use to authenticate when connecting to the\nSMTP server\n\nMust be set if the `password` field is set",
+          "description": "SMTP transport: Username for use to authenticate when connecting to the\nSMTP server\n\nMust be set if the `password` or `password_file` field is set",
           "type": [
             "string",
             "null"
           ]
         },
         "password": {
-          "description": "SMTP transport: Password for use to authenticate when connecting to the\nSMTP server\n\nMust be set if the `username` field is set",
+          "description": "SMTP transport: Password for use to authenticate when connecting to the\nSMTP server\n\nMust be set if the `username` but not `password_file` field is set",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "password_file": {
+          "description": "SMTP transport: Path to the password for use to authenticate when\nconnecting to the SMTP server\n\nMust be set if the `username` but not `password` field is set",
           "type": [
             "string",
             "null"
@@ -1851,6 +1879,13 @@
           "type": "string",
           "format": "uri",
           "default": "http://localhost:8008/"
+        },
+        "socket": {
+          "description": "Path to a Unix socket through which to connect to the homeserver\n\nWhen set, `endpoint` is not used to locate the homeserver. It still\ndetermines the scheme, the `Host` header and the base path of the\nrequests.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       }
     },
@@ -1991,6 +2026,30 @@
           "allOf": [
             {
               "$ref": "#/definitions/EmailauthenticationRateLimitingConfig"
+            }
+          ]
+        },
+        "device_code_link": {
+          "description": "Controls how many user code verification attempts are permitted\nbased on source IP address, when linking a device through the\nDevice Authorization Grant.\nThis can protect against brute-forcing the user code.",
+          "default": {
+            "burst": 10,
+            "per_second": 0.016666666666666666
+          },
+          "allOf": [
+            {
+              "$ref": "#/definitions/RateLimiterConfiguration"
+            }
+          ]
+        },
+        "username_availability": {
+          "description": "Controls how often the registration form can check whether a username\nis available, based on source address.\n\nThe form checks the username as it is typed. This limit makes it\nharder to use those checks to find out which usernames exist.",
+          "default": {
+            "burst": 5,
+            "per_second": 1.0
+          },
+          "allOf": [
+            {
+              "$ref": "#/definitions/RateLimiterConfiguration"
             }
           ]
         }
@@ -2328,7 +2387,7 @@
           ]
         },
         "additional_authorization_parameters": {
-          "description": "Additional parameters to include in the authorization request.\n\nEach value is a [`MiniJinja`] template. The template context\nexposes a `params` map containing the raw query parameters from\nthe downstream authorization request. The map is empty when the\nupstream login was not initiated by a downstream OAuth/OIDC\nauthorization request (e.g. account linking, direct login from\nthe login page).\n\n[`MiniJinja`]: https://docs.rs/minijinja\n\nTemplates that render to an empty string are dropped — so\nreferencing a downstream parameter that wasn't supplied (e.g.\n`{{ params.login_hint }}`) results in no parameter being\nforwarded, rather than an empty one.\n\nPlain strings (without `{{ … }}`) are valid templates that render\nto themselves.\n\nExample:\n\n```yaml\nadditional_authorization_parameters:\n  login_hint: \"{{ params.login_hint }}\"\n  acr_values: \"{{ params.acr_values }}\"\n  kc_idp_hint: \"saml\"\n```\n\n`params` exposes the entire raw query string of the downstream\nrequest (including `client_id`, `state`, `code_challenge`, …).\nForward specific keys deliberately; don't blindly proxy the\nwhole map.\n\nOrder of keys is not preserved.",
+          "description": "Additional parameters to include in the authorization request.\n\nEach value is a [`MiniJinja`] template. The template context\nexposes:\n\n- `params`: a map containing the raw query parameters from the\n  downstream authorization request. The map is empty when the upstream\n  login was not initiated by a downstream OAuth/OIDC authorization\n  request (e.g. account linking, direct login from the login page).\n- `logged_out`: a boolean that is `true` when the browser recently\n  signed out of MAS and has no active session. This lets you force a\n  fresh prompt at the upstream provider after sign-out — otherwise a\n  provider that still has a live session would silently sign the user\n  back in.\n\n[`MiniJinja`]: https://docs.rs/minijinja\n\nTemplates that render to an empty string are dropped — so\nreferencing a downstream parameter that wasn't supplied (e.g.\n`{{ params.login_hint }}`) results in no parameter being\nforwarded, rather than an empty one.\n\nPlain strings (without `{{ … }}`) are valid templates that render\nto themselves.\n\nExample:\n\n```yaml\nadditional_authorization_parameters:\n  login_hint: \"{{ params.login_hint }}\"\n  acr_values: \"{{ params.acr_values }}\"\n  kc_idp_hint: \"saml\"\n  # Force re-authentication at the upstream provider after sign-out.\n  # Keycloak only supports `prompt=login`, not `prompt=select_account`.\n  prompt: \"{% if logged_out %}login{% endif %}\"\n```\n\n`params` exposes the entire raw query string of the downstream\nrequest (including `client_id`, `state`, `code_challenge`, …).\nForward specific keys deliberately; don't blindly proxy the\nwhole map.\n\nOrder of keys is not preserved.",
           "type": "object",
           "additionalProperties": {
             "type": "string"

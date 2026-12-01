@@ -1,37 +1,52 @@
+// Copyright 2025, 2026 Element Creations Ltd.
 // Copyright 2024, 2025 New Vector Ltd.
 // Copyright 2022-2024 The Matrix.org Foundation C.I.C.
 //
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 // Please see LICENSE files in the repository root for full details.
 
-import { QueryClientProvider } from "@tanstack/react-query";
-import { RouterProvider } from "@tanstack/react-router";
-import { TooltipProvider } from "@vector-im/compound-web";
-import { StrictMode, Suspense } from "react";
-import { createRoot } from "react-dom/client";
-import { I18nextProvider } from "react-i18next";
-import ErrorBoundary from "../components/ErrorBoundary";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Matches, RouterContextProvider } from "@tanstack/react-router";
+import { Suspense } from "react";
+import * as v from "valibot";
 import LoadingScreen from "../components/LoadingScreen";
-import { queryClient } from "../graphql";
-import i18n, { setupI18n } from "../i18n";
-import { router } from "../router";
+import { setGraphqlEndpoint } from "../graphql";
+import { makeRouter } from "../router";
+import { AppTitle } from "../utils/documentTitle";
+import { mountIsland } from "../utils/mountIsland";
 import "./vendor.css";
 import "./shared.css";
 
-setupI18n();
+const schema = v.object({
+  root: v.optional(v.string(), "/"),
+  graphqlEndpoint: v.optional(v.string(), "/graphql"),
+  serviceName: v.string(),
+});
 
-createRoot(document.getElementById("root") as HTMLElement).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <ErrorBoundary>
-        <TooltipProvider>
-          <Suspense fallback={<LoadingScreen />}>
-            <I18nextProvider i18n={i18n}>
-              <RouterProvider router={router} context={{ queryClient }} />
-            </I18nextProvider>
-          </Suspense>
-        </TooltipProvider>
-      </ErrorBoundary>
-    </QueryClientProvider>
-  </StrictMode>,
-);
+const queryClient = new QueryClient({
+  defaultOptions: {
+    mutations: {
+      throwOnError: true,
+    },
+  },
+});
+
+void mountIsland({
+  id: "root",
+  schema,
+  render: (config) => {
+    setGraphqlEndpoint(config.graphqlEndpoint);
+
+    return (
+      <QueryClientProvider client={queryClient}>
+        {/* The router lazy-loads its routes, so it needs a boundary of its own */}
+        <Suspense fallback={<LoadingScreen />}>
+          <RouterContextProvider router={makeRouter(config.root, queryClient)}>
+            <AppTitle serviceName={config.serviceName} />
+            <Matches />
+          </RouterContextProvider>
+        </Suspense>
+      </QueryClientProvider>
+    );
+  },
+});

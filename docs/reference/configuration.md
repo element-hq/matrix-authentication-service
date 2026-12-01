@@ -51,10 +51,8 @@ http:
         - name: oauth
         # Serves the Matrix C-S API compatibility endpoints
         - name: compat
-        # Serve the GraphQL API used by the frontend,
-        # and optionally the GraphQL playground
+        # Serve the GraphQL API used by the frontend
         - name: graphql
-          playground: true
         # Serve the given folder on the /assets/ path
         - name: assets
           path: ./share/assets/
@@ -75,6 +73,8 @@ http:
 
         # Third option: listen on the given UNIX socket
         - socket: /tmp/mas.sock
+          # Permissions to use for the socket. Defaults to the process's umask.
+          mode: "600"
 
         # Fourth option: grab an already open file descriptor given by the parent process
         # This is useful when using systemd socket activation
@@ -168,6 +168,12 @@ matrix:
 
   # URL to which the homeserver is accessible from the service
   endpoint: "http://localhost:8008"
+
+  # Path to a Unix socket through which to connect to the homeserver, instead
+  # of connecting over TCP to the host and port in `endpoint`.
+  # `endpoint` still determines the scheme, the `Host` header and the base
+  # path of the requests.
+  #socket: /run/synapse/main.sock
 ```
 
 ## `templates`
@@ -640,6 +646,22 @@ rate_limiting:
     attempt_per_session:
       burst: 10
       per_second: 0.016666
+
+  # Limits how many user codes can be submitted on the device link page,
+  # based on source IP address.
+  # This protects against brute-forcing the user code of the
+  # Device Authorization Grant.
+  device_code_link:
+    burst: 10
+    per_second: 0.016666
+
+  # Limits how often the registration form can check whether a username is
+  # available, based on source address.
+  # The form checks the username as it is typed. This limit makes it harder to
+  # use those checks to find out which usernames exist.
+  username_availability:
+    burst: 5
+    per_second: 1.0
 ```
 
 ## `telemetry`
@@ -696,7 +718,9 @@ telemetry:
     # Sample rate for event submissions, between 0.0 and 1.0. Defaults to 1.0.
     #sample_rate: 1.0
 
-    # Sample rate for tracing transactions, between 0.0 and 1.0. Defaults to 0.0.
+    # Sample rate for tracing transactions, between 0.0 and 1.0. Tracing is
+    # disabled if not set. A rate of 0.0 still records the transactions of
+    # requests with a sampled `sentry-trace` header.
     #traces_sample_rate: 0.0
 ```
 
@@ -865,12 +889,16 @@ upstream_oauth2:
 
       # Additional parameters to include in the authorization request.
       #
-      # Values are Jinja2 templates rendered against a `params` map
-      # containing the raw query parameters of the downstream
-      # authorization request (empty when the upstream login was not
-      # triggered by a downstream authorization request, e.g. account
-      # linking or direct login). Templates that render to an empty
-      # string are dropped rather than forwarded.
+      # Values are Jinja2 templates rendered against a context exposing:
+      #  - `params`: a map containing the raw query parameters of the
+      #    downstream authorization request (empty when the upstream login
+      #    was not triggered by a downstream authorization request, e.g.
+      #    account linking or direct login).
+      #  - `logged_out`: a boolean that is `true` when the browser recently
+      #    signed out of MAS and has no active session. Use it to force a
+      #    fresh prompt at the upstream provider after sign-out.
+      # Templates that render to an empty string are dropped rather than
+      # forwarded.
       #
       # Plain strings without `{{ … }}` render to themselves, so static
       # values work as expected.
@@ -878,6 +906,9 @@ upstream_oauth2:
       #  foo: "bar"
       #  login_hint: "{{ params.login_hint }}"
       #  acr_values: "{{ params.acr_values }}"
+      #  # Force re-authentication after sign-out (Keycloak only supports
+      #  # `prompt=login`, not `prompt=select_account`).
+      #  prompt: "{% if logged_out %}login{% endif %}"
 
       # Whether the `login_hint` should be forwarded to the provider in the
       # authorization request.
