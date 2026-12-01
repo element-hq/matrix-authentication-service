@@ -29,6 +29,7 @@ const query = (id: string) =>
 export const Route = createFileRoute("/clients/$id")({
   loader: ({ context, params }) =>
     context.queryClient.ensureQueryData(query(params.id)),
+  staticData: { title: (t) => t("frontend.page_titles.client") },
   component: ClientDetail,
 });
 

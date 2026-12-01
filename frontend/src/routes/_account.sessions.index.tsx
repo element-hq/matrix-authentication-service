@@ -136,6 +136,7 @@ export const Route = createFileRoute("/_account/sessions/")({
       context.queryClient.ensureQueryData(listQuery(pagination, inactive)),
     ]),
 
+  staticData: { title: (t) => t("frontend.page_titles.sessions") },
   component: Sessions,
 });
 

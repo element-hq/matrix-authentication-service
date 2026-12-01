@@ -33,6 +33,7 @@ export const Route = createFileRoute("/_account/plan/")({
 
     preload(planManagementIframeUri, { as: "document" });
   },
+  staticData: { title: (t) => t("frontend.nav.plan") },
   component: RouteComponent,
 });
 
