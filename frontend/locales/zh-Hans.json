@@ -156,6 +156,14 @@
       "client_details_name": "名称",
       "client_title": "客户端"
     },
+    "page_titles": {
+      "client": "App details",
+      "email_in_use": "Email address in use",
+      "not_found": "Page not found",
+      "reset_identity": "Reset identity",
+      "session": "Session details",
+      "sessions": "Sessions"
+    },
     "pagination_controls": {
       "total": "总计：{{totalCount}}"
     },

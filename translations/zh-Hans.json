@@ -10,8 +10,6 @@
     "start_over": "重新开始"
   },
   "app": {
-    "human_name": "Matrix Authentication Service",
-    "name": "matrix-authentication-service",
     "technical_description": "OpenID Connect 发现文档： <a class=\"cpd-link\" data-kind=\"primary\" href=\"%(discovery_url)s\">%(discovery_url)s</a>"
   },
   "branding": {
