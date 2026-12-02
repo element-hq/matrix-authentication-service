@@ -760,6 +760,7 @@ async fn test_user_session(pool: PgPool) {
                     mas_data_model::UpstreamOAuthProviderTokenAuthMethod::None,
                 token_endpoint_signing_alg: None,
                 id_token_signed_response_alg: JsonWebSignatureAlg::Rs256,
+                enforce_scope: false,
                 fetch_userinfo: false,
                 userinfo_signed_response_alg: None,
                 client_id: "client".to_owned(),

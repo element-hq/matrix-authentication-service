@@ -50,12 +50,17 @@ impl<'c> PgUpstreamOAuthProviderRepository<'c> {
 
 #[derive(sqlx::FromRow)]
 #[enum_def]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent provider settings"
+)]
 struct ProviderLookup {
     upstream_oauth_provider_id: Uuid,
     issuer: Option<String>,
     human_name: Option<String>,
     brand_name: Option<String>,
     scope: String,
+    enforce_scope: bool,
     client_id: String,
     encrypted_client_secret: Option<String>,
     token_endpoint_signing_alg: Option<String>,
@@ -221,6 +226,7 @@ impl TryFrom<ProviderLookup> for UpstreamOAuthProvider {
             token_endpoint_auth_method,
             token_endpoint_signing_alg,
             id_token_signed_response_alg,
+            enforce_scope: value.enforce_scope,
             fetch_userinfo: value.fetch_userinfo,
             userinfo_signed_response_alg,
             created_at: value.created_at,
@@ -296,7 +302,8 @@ impl UpstreamOAuthProviderRepository for PgUpstreamOAuthProviderRepository<'_> {
                     additional_parameters as "additional_parameters: Json<Vec<(String, String)>>",
                     forward_login_hint,
                     on_backchannel_logout,
-                    registration_token_required
+                    registration_token_required,
+                    enforce_scope
                 FROM upstream_oauth_providers
                 WHERE upstream_oauth_provider_id = $1
             "#,
@@ -360,10 +367,11 @@ impl UpstreamOAuthProviderRepository for PgUpstreamOAuthProviderRepository<'_> {
                 forward_login_hint,
                 on_backchannel_logout,
                 registration_token_required,
-                created_at
+                created_at,
+                enforce_scope
             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
                       $12, $13, $14, $15, $16, $17, $18, $19, $20,
-                      $21, $22, $23, $24)
+                      $21, $22, $23, $24, $25)
         "#,
             Uuid::from(id),
             params.issuer.as_deref(),
@@ -404,6 +412,7 @@ impl UpstreamOAuthProviderRepository for PgUpstreamOAuthProviderRepository<'_> {
             params.on_backchannel_logout.as_str(),
             params.registration_token_required,
             created_at,
+            params.enforce_scope,
         )
         .traced()
         .execute(&mut *self.conn)
@@ -420,6 +429,7 @@ impl UpstreamOAuthProviderRepository for PgUpstreamOAuthProviderRepository<'_> {
             token_endpoint_signing_alg: params.token_endpoint_signing_alg,
             token_endpoint_auth_method: params.token_endpoint_auth_method,
             id_token_signed_response_alg: params.id_token_signed_response_alg,
+            enforce_scope: params.enforce_scope,
             fetch_userinfo: params.fetch_userinfo,
             userinfo_signed_response_alg: params.userinfo_signed_response_alg,
             created_at,
@@ -550,10 +560,11 @@ impl UpstreamOAuthProviderRepository for PgUpstreamOAuthProviderRepository<'_> {
                     ui_order,
                     on_backchannel_logout,
                     registration_token_required,
-                    created_at
+                    created_at,
+                    enforce_scope
                 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
                           $11, $12, $13, $14, $15, $16, $17, $18, $19, $20,
-                          $21, $22, $23, $24, $25, $26)
+                          $21, $22, $23, $24, $25, $26, $27)
                 ON CONFLICT (upstream_oauth_provider_id)
                     DO UPDATE
                     SET
@@ -581,7 +592,8 @@ impl UpstreamOAuthProviderRepository for PgUpstreamOAuthProviderRepository<'_> {
                         forward_login_hint = EXCLUDED.forward_login_hint,
                         ui_order = EXCLUDED.ui_order,
                         on_backchannel_logout = EXCLUDED.on_backchannel_logout,
-                        registration_token_required = EXCLUDED.registration_token_required
+                        registration_token_required = EXCLUDED.registration_token_required,
+                        enforce_scope = EXCLUDED.enforce_scope
                 RETURNING created_at
             "#,
             Uuid::from(id),
@@ -625,6 +637,7 @@ impl UpstreamOAuthProviderRepository for PgUpstreamOAuthProviderRepository<'_> {
             params.on_backchannel_logout.as_str(),
             params.registration_token_required,
             created_at,
+            params.enforce_scope,
         )
         .traced()
         .fetch_one(&mut *self.conn)
@@ -641,6 +654,7 @@ impl UpstreamOAuthProviderRepository for PgUpstreamOAuthProviderRepository<'_> {
             token_endpoint_signing_alg: params.token_endpoint_signing_alg,
             token_endpoint_auth_method: params.token_endpoint_auth_method,
             id_token_signed_response_alg: params.id_token_signed_response_alg,
+            enforce_scope: params.enforce_scope,
             fetch_userinfo: params.fetch_userinfo,
             userinfo_signed_response_alg: params.userinfo_signed_response_alg,
             created_at,
@@ -886,6 +900,13 @@ impl UpstreamOAuthProviderRepository for PgUpstreamOAuthProviderRepository<'_> {
                 )),
                 ProviderLookupIden::RegistrationTokenRequired,
             )
+            .expr_as(
+                Expr::col((
+                    UpstreamOAuthProviders::Table,
+                    UpstreamOAuthProviders::EnforceScope,
+                )),
+                ProviderLookupIden::EnforceScope,
+            )
             .from(UpstreamOAuthProviders::Table)
             .apply_filter(filter)
             .generate_pagination(
@@ -979,7 +1000,8 @@ impl UpstreamOAuthProviderRepository for PgUpstreamOAuthProviderRepository<'_> {
                     additional_parameters as "additional_parameters: Json<Vec<(String, String)>>",
                     forward_login_hint,
                     on_backchannel_logout,
-                    registration_token_required
+                    registration_token_required,
+                    enforce_scope
 
                 FROM upstream_oauth_providers
                 WHERE disabled_at IS NULL

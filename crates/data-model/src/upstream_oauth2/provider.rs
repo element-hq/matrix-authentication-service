@@ -259,6 +259,10 @@ impl std::str::FromStr for OnBackchannelLogout {
 pub struct InvalidUpstreamOAuth2OnBackchannelLogout(String);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent provider settings"
+)]
 pub struct UpstreamOAuthProvider {
     pub id: Ulid,
     pub issuer: Option<String>,
@@ -269,6 +273,7 @@ pub struct UpstreamOAuthProvider {
     pub jwks_uri_override: Option<Url>,
     pub authorization_endpoint_override: Option<Url>,
     pub scope: Scope,
+    pub enforce_scope: bool,
     pub token_endpoint_override: Option<Url>,
     pub userinfo_endpoint_override: Option<Url>,
     pub fetch_userinfo: bool,

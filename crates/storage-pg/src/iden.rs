@@ -144,6 +144,7 @@ pub enum UpstreamOAuthProviders {
     HumanName,
     BrandName,
     Scope,
+    EnforceScope,
     ClientId,
     EncryptedClientSecret,
     TokenEndpointSigningAlg,

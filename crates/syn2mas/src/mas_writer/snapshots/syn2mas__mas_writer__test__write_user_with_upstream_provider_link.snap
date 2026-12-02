@@ -19,6 +19,7 @@ upstream_oauth_providers:
     disabled_at: ~
     discovery_mode: oidc
     encrypted_client_secret: ~
+    enforce_scope: "false"
     fetch_userinfo: "false"
     forward_login_hint: "false"
     human_name: ~
