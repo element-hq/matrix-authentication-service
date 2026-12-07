@@ -12,6 +12,7 @@ import Layout from "../components/Layout";
 import PageHeading from "../components/PageHeading";
 
 export const Route = createFileRoute("/password/change/success")({
+  staticData: { title: (t) => t("frontend.password_change.title") },
   component: ChangePasswordSuccess,
 });
 

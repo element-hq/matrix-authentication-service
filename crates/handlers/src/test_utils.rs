@@ -32,18 +32,29 @@ use mas_axum_utils::{
 };
 use mas_config::RateLimitingConfig;
 use mas_context::LogContext;
-use mas_data_model::{AppVersion, BoxClock, BoxRng, SiteConfig, clock::MockClock};
+use mas_data_model::{
+    AppVersion, BoxClock, BoxRng, SiteConfig, UpstreamOAuthProvider,
+    UpstreamOAuthProviderClaimsImports, UpstreamOAuthProviderDiscoveryMode,
+    UpstreamOAuthProviderOnBackchannelLogout, UpstreamOAuthProviderPkceMode,
+    UpstreamOAuthProviderTokenAuthMethod, clock::MockClock,
+};
 use mas_email::{MailTransport, Mailer};
 use mas_i18n::Translator;
+use mas_iana::jose::JsonWebSignatureAlg;
 use mas_keystore::{Encrypter, JsonWebKey, JsonWebKeySet, Keystore, PrivateKey};
 use mas_matrix::{HomeserverConnection, MockHomeserverConnection};
 use mas_policy::{InstantiateError, Policy, PolicyFactory};
 use mas_router::{SimpleRoute, UrlBuilder};
-use mas_storage::{BoxRepository, BoxRepositoryFactory, RepositoryError, RepositoryFactory};
+use mas_storage::{
+    BoxRepository, BoxRepositoryFactory, RepositoryError, RepositoryFactory,
+    upstream_oauth2::{UpstreamOAuthProviderParams, UpstreamOAuthProviderRepository},
+};
 use mas_storage_pg::PgRepositoryFactory;
 use mas_tasks::QueueWorker;
 use mas_templates::{SiteConfigExt, Templates};
-use oauth2_types::{registration::ClientRegistrationResponse, requests::AccessTokenResponse};
+use oauth2_types::{
+    registration::ClientRegistrationResponse, requests::AccessTokenResponse, scope::OPENID,
+};
 use rand::SeedableRng;
 use rand_chacha::ChaChaRng;
 use serde::{Serialize, de::DeserializeOwned};
@@ -136,6 +147,7 @@ pub fn test_site_config() -> SiteConfig {
         access_token_ttl: Duration::try_minutes(5).unwrap(),
         compat_token_ttl: Duration::try_minutes(5).unwrap(),
         server_name: "example.com".to_owned(),
+        service_name: "example.com".to_owned(),
         policy_uri: Some("https://example.com/policy".parse().unwrap()),
         tos_uri: Some("https://example.com/tos".parse().unwrap()),
         imprint: None,
@@ -160,6 +172,57 @@ pub fn test_site_config() -> SiteConfig {
     }
 }
 
+/// Add an enabled upstream provider on the given issuer host, with discovery
+/// disabled and the authorization endpoint overridden, so that redirects to it
+/// make no network call.
+pub(crate) async fn add_upstream_oauth_provider(
+    state: &TestState,
+    issuer: &str,
+    human_name: &str,
+    ui_order: i32,
+) -> UpstreamOAuthProvider {
+    let mut rng = state.rng();
+    let mut repo = state.repository().await.unwrap();
+    let provider = repo
+        .upstream_oauth_provider()
+        .add(
+            &mut rng,
+            &state.clock,
+            UpstreamOAuthProviderParams {
+                issuer: Some(format!("https://{issuer}/")),
+                human_name: Some(human_name.to_owned()),
+                brand_name: None,
+                scope: [OPENID].into_iter().collect(),
+                token_endpoint_auth_method: UpstreamOAuthProviderTokenAuthMethod::None,
+                token_endpoint_signing_alg: None,
+                id_token_signed_response_alg: JsonWebSignatureAlg::Rs256,
+                fetch_userinfo: false,
+                userinfo_signed_response_alg: None,
+                client_id: "client".to_owned(),
+                encrypted_client_secret: None,
+                claims_imports: UpstreamOAuthProviderClaimsImports::default(),
+                authorization_endpoint_override: Some(
+                    format!("https://{issuer}/authorize").parse().unwrap(),
+                ),
+                token_endpoint_override: None,
+                userinfo_endpoint_override: None,
+                jwks_uri_override: None,
+                discovery_mode: UpstreamOAuthProviderDiscoveryMode::Disabled,
+                pkce_mode: UpstreamOAuthProviderPkceMode::Disabled,
+                response_mode: None,
+                additional_authorization_parameters: Vec::new(),
+                forward_login_hint: false,
+                ui_order,
+                on_backchannel_logout: UpstreamOAuthProviderOnBackchannelLogout::DoNothing,
+                registration_token_required: false,
+            },
+        )
+        .await
+        .unwrap();
+    repo.save().await.unwrap();
+    provider
+}
+
 impl TestState {
     /// Create a new test state from the given database pool
     pub async fn from_pool(pool: PgPool) -> Result<Self, anyhow::Error> {
@@ -170,6 +233,17 @@ impl TestState {
     pub async fn from_pool_with_site_config(
         pool: PgPool,
         site_config: SiteConfig,
+    ) -> Result<Self, anyhow::Error> {
+        Self::from_pool_with_site_config_and_policy_data(pool, site_config, serde_json::json!({}))
+            .await
+    }
+
+    /// Create a new test state from the given database pool, site config and
+    /// policy data
+    pub async fn from_pool_with_site_config_and_policy_data(
+        pool: PgPool,
+        site_config: SiteConfig,
+        policy_data: serde_json::Value,
     ) -> Result<Self, anyhow::Error> {
         // Make sure the rustls crypto provider and tracing are set up, as
         // building the HTTP client below requires a process-level provider to
@@ -224,7 +298,7 @@ impl TestState {
                 server_name: site_config.server_name.clone(),
                 session_limit: site_config.session_limit.clone(),
             },
-            serde_json::json!({}),
+            policy_data,
         )
         .await?;
 
@@ -469,7 +543,7 @@ impl TestState {
     /// Panics if the RNG is already locked.
     pub fn rng(&self) -> ChaChaRng {
         let mut parent_rng = self.rng.try_lock().expect("Failed to lock RNG");
-        ChaChaRng::from_rng(&mut *parent_rng).unwrap()
+        ChaChaRng::from_rng(&mut *parent_rng)
     }
 
     /// Do a call to the userinfo endpoint to check if the given token is valid.
@@ -546,7 +620,7 @@ impl graphql::State for TestGraphQLState {
 
     fn rng(&self) -> BoxRng {
         let mut parent_rng = self.rng.lock().expect("Failed to lock RNG");
-        let rng = ChaChaRng::from_rng(&mut *parent_rng).expect("Failed to seed RNG");
+        let rng = ChaChaRng::from_rng(&mut *parent_rng);
         Box::new(rng)
     }
 }
@@ -684,7 +758,7 @@ impl FromRequestParts<TestState> for BoxRng {
         state: &TestState,
     ) -> impl Future<Output = Result<Self, Self::Rejection>> + Send {
         let mut parent_rng = state.rng.lock().expect("Failed to lock RNG");
-        let rng = ChaChaRng::from_rng(&mut *parent_rng).expect("Failed to seed RNG");
+        let rng = ChaChaRng::from_rng(&mut *parent_rng);
         let rng: Self = Box::new(rng);
         ready(Ok(rng))
     }

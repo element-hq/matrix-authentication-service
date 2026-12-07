@@ -1,3 +1,4 @@
+// Copyright 2025, 2026 Element Creations Ltd.
 // Copyright 2025 New Vector Ltd.
 //
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
@@ -9,7 +10,7 @@
 use async_trait::async_trait;
 use mas_data_model::{Clock, PolicyData, UlidExt as _};
 use mas_storage::policy_data::PolicyDataRepository;
-use rand::RngCore;
+use rand::Rng;
 use serde_json::Value;
 use sqlx::{PgConnection, types::Json};
 use ulid::Ulid;
@@ -57,7 +58,6 @@ impl PolicyDataRepository for PgPolicyDataRepository<'_> {
         fields(
             db.query.text,
         ),
-        err,
     )]
     async fn get(&mut self) -> Result<Option<PolicyData>, Self::Error> {
         let row = sqlx::query_as!(
@@ -86,11 +86,10 @@ impl PolicyDataRepository for PgPolicyDataRepository<'_> {
         fields(
             db.query.text,
         ),
-        err,
     )]
     async fn set(
         &mut self,
-        rng: &mut (dyn RngCore + Send),
+        rng: &mut (dyn Rng + Send),
         clock: &dyn Clock,
         data: Value,
     ) -> Result<PolicyData, Self::Error> {
@@ -123,7 +122,6 @@ impl PolicyDataRepository for PgPolicyDataRepository<'_> {
         fields(
             db.query.text,
         ),
-        err,
     )]
     async fn prune(&mut self, keep: usize) -> Result<usize, Self::Error> {
         let res = sqlx::query!(

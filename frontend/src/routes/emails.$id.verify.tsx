@@ -73,6 +73,7 @@ export const Route = createFileRoute("/emails/$id/verify")({
     }
   },
 
+  staticData: { title: (t) => t("frontend.verify_email.heading") },
   component: EmailVerify,
 });
 

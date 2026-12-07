@@ -26,12 +26,14 @@
   },
   "common": {
     "e2ee": "Ende-zu-Ende-Verschlüsselung",
+    "email_address": "E-Mail-Adresse",
     "loading": "Wird geladen …",
     "next": "Weiter",
     "password": "Passwort",
     "previous": "Zurück",
     "saved": "Gespeichert",
-    "saving": "Wird gespeichert …"
+    "saving": "Wird gespeichert …",
+    "username": "Benutzername"
   },
   "frontend": {
     "account": {
@@ -113,8 +115,25 @@
       "title": "Etwas ist schief gelaufen"
     },
     "errors": {
+      "captcha": "Die CAPTCHA-Überprüfung ist fehlgeschlagen, bitte versuche es erneut",
+      "email_banned": "E-Mail ist durch die Serverrichtlinie gesperrt",
+      "email_domain_banned": "Die E-Mail-Domain ist durch die Serverrichtlinie gesperrt",
+      "email_domain_not_allowed": "Diese E-Mail-Domain ist gemäß der Serverrichtlinie nicht zulässig",
+      "email_not_allowed": "E-Mail ist gemäß der Serverrichtlinie nicht zulässig",
+      "field_invalid": "Dieses Feld ist ungültig",
       "field_required": "Dieses Feld ist ein Pflichtfeld",
-      "rate_limit_exceeded": "Du hast in kurzer Zeit zu viele Anfragen gestellt. Bitte warte ein paar Minuten und versuche es erneut."
+      "invalid_email": "Bitte gib eine gültige E-Mail-Adresse ein",
+      "password_mismatch": "Die Passwortfelder stimmen nicht überein",
+      "rate_limit_exceeded": "Du hast in kurzer Zeit zu viele Anfragen gestellt. Bitte warte ein paar Minuten und versuche es erneut.",
+      "unspecified": "Etwas ist schief gelaufen. Bitte versuche es erneut.",
+      "username_all_numeric": "Der Nutzername darf nicht nur aus Zahlen bestehen",
+      "username_banned": "Der Nutzername ist durch die Serverrichtlinie gesperrt",
+      "username_invalid": "Der Nutzername darf nur Kleinbuchstaben, Ziffern und die Zeichen . _ - + / = enthalten",
+      "username_invalid_chars": "Der Nutzername enthält ungültige Zeichen. Verwende Kleinbuchstaben, Ziffern und die Zeichen . _ - + / =",
+      "username_not_allowed": "Der Nutzername ist gemäß der Serverrichtlinie nicht zulässig",
+      "username_taken": "Dieser Nutzername ist bereits vergeben",
+      "username_too_long": "Der Nutzername ist zu lang",
+      "username_too_short": "Der Nutzername ist zu kurz"
     },
     "last_active": {
       "active_date": "Aktiv {{relativeDate}}",
@@ -137,6 +156,14 @@
     "oauth2_session_detail": {
       "client_details_name": "Name",
       "client_title": "Geräte Information"
+    },
+    "page_titles": {
+      "client": "App details",
+      "email_in_use": "Email address in use",
+      "not_found": "Page not found",
+      "reset_identity": "Reset identity",
+      "session": "Session details",
+      "sessions": "Sessions"
     },
     "pagination_controls": {
       "total": "Gesamt: {{totalCount}}"
@@ -225,6 +252,21 @@
         "user_inputs": "Es sollten keine persönlichen oder seitenbezogenen Daten vorhanden sein.",
         "word_by_itself": "Einzelne Wörter sind leicht zu erraten."
       }
+    },
+    "register": {
+      "call_to_login": "Du hast bereits ein Konto?",
+      "captcha_incomplete": "Bitte löse das CAPTCHA, bevor du fortfährst",
+      "captcha_loading": "Das CAPTCHA wird noch geladen, bitte warte einen Moment",
+      "continue_with_email": "Mit E-Mail-Adresse fortfahren",
+      "continue_with_password": "Weiter mit Passwort",
+      "continue_with_provider": "Weiter mit {{provider}}",
+      "or_separator": "Oder",
+      "password_confirm_label": "Passwort wiederholen",
+      "password_label": "Passwort",
+      "terms_of_service": "Ich stimme den <a>Allgemeinen Geschäftsbedingungen</a> zu",
+      "username_available": "Dieser Nutzername ist verfügbar",
+      "username_check_failed": "Wir konnten nicht prüfen, ob dieser Nutzername verfügbar ist",
+      "username_checking": "Verfügbarkeit wird geprüft …"
     },
     "reset_cross_signing": {
       "cancelled": {
@@ -337,7 +379,7 @@
     "scope": {
       "edit_profile": "Bearbeite dein Profil und deine Kontaktdaten",
       "manage_sessions": "Verwalte deine Geräte und Sitzungen",
-      "mas_admin": "Beliebige Nutzer verwalten (urn:mas:admin)",
+      "mas_admin": "Nutzer verwalten (urn:mas:admin)",
       "send_messages": "Neue Nachrichten in deinem Namen senden",
       "synapse_admin": "Den Synapse-Homeserver verwalten (urn:synapse:admin:*)",
       "view_messages": "Zeig deine vorhandenen Nachrichten und Daten an",

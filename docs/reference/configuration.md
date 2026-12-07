@@ -168,6 +168,12 @@ matrix:
 
   # URL to which the homeserver is accessible from the service
   endpoint: "http://localhost:8008"
+
+  # Path to a Unix socket through which to connect to the homeserver, instead
+  # of connecting over TCP to the host and port in `endpoint`.
+  # `endpoint` still determines the scheme, the `Host` header and the base
+  # path of the requests.
+  #socket: /run/synapse/main.sock
 ```
 
 ## `templates`
@@ -648,6 +654,14 @@ rate_limiting:
   device_code_link:
     burst: 10
     per_second: 0.016666
+
+  # Limits how often the registration form can check whether a username is
+  # available, based on source address.
+  # The form checks the username as it is typed. This limit makes it harder to
+  # use those checks to find out which usernames exist.
+  username_availability:
+    burst: 5
+    per_second: 1.0
 ```
 
 ## `telemetry`
@@ -704,7 +718,9 @@ telemetry:
     # Sample rate for event submissions, between 0.0 and 1.0. Defaults to 1.0.
     #sample_rate: 1.0
 
-    # Sample rate for tracing transactions, between 0.0 and 1.0. Defaults to 0.0.
+    # Sample rate for tracing transactions, between 0.0 and 1.0. Tracing is
+    # disabled if not set. A rate of 0.0 still records the transactions of
+    # requests with a sampled `sentry-trace` header.
     #traces_sample_rate: 0.0
 ```
 

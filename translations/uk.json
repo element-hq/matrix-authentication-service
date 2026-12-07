@@ -10,8 +10,6 @@
     "start_over": "Розпочати знову"
   },
   "app": {
-    "human_name": "Matrix Authentication Service",
-    "name": "matrix-authentication-service",
     "technical_description": "Документ виявлення OpenID Connect: \n<a class=\"cpd-link\" data-kind=\"primary\" href=\"%(discovery_url)s\">\n%(discovery_url)s\n</a>"
   },
   "branding": {
@@ -30,7 +28,6 @@
     "loading": "Завантаження…",
     "mxid": "Matrix ID",
     "password": "Пароль",
-    "password_confirm": "Підтвердити пароль",
     "username": "Ім'я користувача"
   },
   "error": {
@@ -52,9 +49,6 @@
       }
     },
     "back_to_homepage": "Повернутися на головну сторінку",
-    "captcha": {
-      "noscript": "Ця форма захищена CAPTCHA і вимагає ввімкнення JavaScript для її надсилання. Будь ласка, увімкніть JavaScript у своєму браузері та перезавантажте цю сторінку."
-    },
     "change_password": {
       "change": "Змінити пароль",
       "confirm": "Підтвердити пароль",
@@ -140,7 +134,7 @@
       "rate_limit_exceeded": "Ви зробили забагато запитів за короткий проміжок часу. Зачекайте кілька хвилин і повторіть спробу.",
       "username_all_numeric": "Ім'я користувача не може складатися тільки з цифр",
       "username_banned": "Ім'я користувача заборонено політикою сервера",
-      "username_invalid_chars": "Ім'я користувача містить неприпустимі символи. Використовуйте лише малі букви, цифри, тире та підкреслення.",
+      "username_invalid_chars": "Ім'я користувача містить недопустимі символи. Використовуйте малі букви, цифри та символи . _ - + / =",
       "username_not_allowed": "Ім'я користувача не дозволено політикою сервера",
       "username_taken": "Це ім'я користувача вже зайнято",
       "username_too_long": "Ім'я користувача задовге",
@@ -149,6 +143,7 @@
     "legacy_consent": {
       "this_will_setup": "Це налаштує <span>%(client_name)s</span> з вашим обліковим записом <span>%(server_name)s</span>."
     },
+    "loading": "Завантаження…",
     "loading_failed": "Під час завантаження сторінки сталася помилка. Спробуйте перезавантажити її.",
     "login": {
       "call_to_register": "У вас ще немає облікового запису?",
@@ -225,13 +220,10 @@
       }
     },
     "register": {
-      "call_to_login": "Вже маєте обліковий запис?",
-      "continue_with_email": "Продовжити за допомогою е-пошти",
-      "continue_with_password": "Продовжити з паролем",
       "create_account": {
-        "description": "Виберіть ім'я користувача, щоб продовжити.",
         "heading": "Створити обліковий запис"
       },
+      "javascript_required": "Для створення облікового запису необхідний JavaScript. Увімкніть JavaScript у своєму браузері та перезавантажте цю сторінку.",
       "terms_of_service": "Я погоджуюся з <a href=\"%s\" data-kind=\"primary\" class=\"cpd-link\">Умовами та положеннями</a>"
     },
     "registration_token": {

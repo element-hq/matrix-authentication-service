@@ -10,6 +10,7 @@ use std::{
     time::Duration,
 };
 
+use camino::Utf8Path;
 use futures_util::FutureExt as _;
 use headers::{ContentLength, HeaderMapExt as _, UserAgent};
 use http::Version;
@@ -98,13 +99,7 @@ fn otel_net_protocol_version(response: &Response) -> &'static str {
     }
 }
 
-/// Create a new [`reqwest::Client`] with sane parameters
-///
-/// # Panics
-///
-/// Panics if the client fails to build, which should never happen
-#[must_use]
-pub fn client() -> reqwest::Client {
+fn builder() -> reqwest::ClientBuilder {
     // TODO: can/should we limit in-flight requests?
     reqwest::Client::builder()
         .dns_resolver(Arc::new(TracingResolver::new()))
@@ -112,6 +107,31 @@ pub fn client() -> reqwest::Client {
         .user_agent(USER_AGENT)
         .timeout(Duration::from_mins(1))
         .connect_timeout(Duration::from_secs(30))
+}
+
+/// Create a new [`reqwest::Client`] with sane parameters
+///
+/// # Panics
+///
+/// Panics if the client fails to build, which should never happen
+#[must_use]
+pub fn client() -> reqwest::Client {
+    builder().build().expect("failed to create HTTP client")
+}
+
+/// Create a new [`reqwest::Client`] which opens all its connections through
+/// the given Unix socket
+///
+/// The URL of each request still determines the scheme, the `Host` header and
+/// the path.
+///
+/// # Panics
+///
+/// Panics if the client fails to build, which should never happen
+#[must_use]
+pub fn unix_socket_client(path: &Utf8Path) -> reqwest::Client {
+    builder()
+        .unix_socket(path.as_std_path())
         .build()
         .expect("failed to create HTTP client")
 }
@@ -145,7 +165,7 @@ async fn send_traced(
         { SERVER_PORT } = server_port,
         { HTTP_REQUEST_BODY_SIZE } = content_length,
         { HTTP_RESPONSE_BODY_SIZE } = tracing::field::Empty,
-        { NETWORK_TRANSPORT } = "tcp",
+        { NETWORK_TRANSPORT } = tracing::field::Empty,
         { NETWORK_TYPE } = tracing::field::Empty,
         { NETWORK_LOCAL_ADDRESS } = tracing::field::Empty,
         { NETWORK_LOCAL_PORT } = tracing::field::Empty,
@@ -201,17 +221,17 @@ async fn send_traced(
                     span.record(HTTP_RESPONSE_BODY_SIZE, content_length);
                 }
 
+                // Only connections over TCP carry an `HttpInfo`
                 if let Some(http_info) = response.extensions().get::<HttpInfo>() {
                     let local = http_info.local_addr();
                     let peer = http_info.remote_addr();
                     let family = if local.is_ipv4() { "ipv4" } else { "ipv6" };
+                    span.record(NETWORK_TRANSPORT, "tcp");
                     span.record(NETWORK_TYPE, family);
                     span.record(NETWORK_LOCAL_ADDRESS, local.ip().to_string());
                     span.record(NETWORK_LOCAL_PORT, local.port());
                     span.record(NETWORK_PEER_ADDRESS, peer.ip().to_string());
                     span.record(NETWORK_PEER_PORT, peer.port());
-                } else {
-                    tracing::warn!("No HttpInfo injected in response extensions");
                 }
 
                 metrics_labels.push(KeyValue::new(

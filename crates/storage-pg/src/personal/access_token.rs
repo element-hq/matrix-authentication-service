@@ -1,3 +1,4 @@
+// Copyright 2025, 2026 Element Creations Ltd.
 // Copyright 2025 New Vector Ltd.
 //
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
@@ -10,7 +11,7 @@ use mas_data_model::{
     personal::{PersonalAccessToken, session::PersonalSession},
 };
 use mas_storage::personal::PersonalAccessTokenRepository;
-use rand::RngCore;
+use rand::Rng;
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 use ulid::Ulid;
@@ -63,7 +64,6 @@ impl PersonalAccessTokenRepository for PgPersonalAccessTokenRepository<'_> {
             db.query.text,
             personal_access_token.id = %id,
         ),
-        err,
     )]
     async fn lookup(&mut self, id: Ulid) -> Result<Option<PersonalAccessToken>, Self::Error> {
         let res = sqlx::query_as!(
@@ -96,7 +96,6 @@ impl PersonalAccessTokenRepository for PgPersonalAccessTokenRepository<'_> {
         fields(
             db.query.text,
         ),
-        err,
     )]
     async fn find_by_token(
         &mut self,
@@ -134,7 +133,6 @@ impl PersonalAccessTokenRepository for PgPersonalAccessTokenRepository<'_> {
         fields(
             db.query.text,
         ),
-        err,
     )]
     async fn find_active_for_session(
         &mut self,
@@ -173,11 +171,10 @@ impl PersonalAccessTokenRepository for PgPersonalAccessTokenRepository<'_> {
             personal_access_token.id,
             %session.id,
         ),
-        err,
     )]
     async fn add(
         &mut self,
-        rng: &mut (dyn RngCore + Send),
+        rng: &mut (dyn Rng + Send),
         clock: &dyn Clock,
         session: &PersonalSession,
         access_token: &str,
@@ -224,7 +221,6 @@ impl PersonalAccessTokenRepository for PgPersonalAccessTokenRepository<'_> {
             %access_token.id,
             personal_session.id = %access_token.session_id,
         ),
-        err,
     )]
     async fn revoke(
         &mut self,

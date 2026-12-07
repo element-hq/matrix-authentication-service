@@ -45,6 +45,7 @@ export const Route = createFileRoute("/sessions/$id")({
   loader: ({ context, params }) =>
     context.queryClient.ensureQueryData(query(params.id)),
   notFoundComponent: NotFound,
+  staticData: { title: (t) => t("frontend.page_titles.session") },
   component: SessionDetail,
 });
 

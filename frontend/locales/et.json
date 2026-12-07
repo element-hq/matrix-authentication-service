@@ -26,12 +26,14 @@
   },
   "common": {
     "e2ee": "Läbiv krüptimine",
+    "email_address": "E-posti aadress",
     "loading": "Laadime…",
     "next": "Edasi",
     "password": "Salasõna",
     "previous": "Tagasi",
     "saved": "Salvestatud",
-    "saving": "Salvestame…"
+    "saving": "Salvestame…",
+    "username": "Kasutajanimi"
   },
   "frontend": {
     "account": {
@@ -113,8 +115,25 @@
       "title": "Midagi läks viltu"
     },
     "errors": {
+      "captcha": "Robotilõksu tehtud kontroll ei luba jätkata. Palun proovi uuesti.",
+      "email_banned": "E-posti aadress on serveri reeglite alusel keelatud",
+      "email_domain_banned": "E-posti aadressi domeen on serverireeglite alusel keelatud",
+      "email_domain_not_allowed": "E-posti aadressi domeen pole serverireeglite alusel lubatud",
+      "email_not_allowed": "E-posti aadress pole serveri reeglite alusel lubatud",
+      "field_invalid": "See väli on vigane",
       "field_required": "Selle välja täitmine on kohustuslik",
-      "rate_limit_exceeded": "Sa oled lühikese aja jooksul teinud liiga palju päringuid. Palun oota paar minutit ja proovi uuesti."
+      "invalid_email": "Palun sisesta korrektne e-posti aadress",
+      "password_mismatch": "Salasõnad ei klapi omavahel",
+      "rate_limit_exceeded": "Sa oled lühikese aja jooksul teinud liiga palju päringuid. Palun oota paar minutit ja proovi uuesti.",
+      "unspecified": "Midagi läks valesti. Palun proovi uuesti.",
+      "username_all_numeric": "Kasutajanimi ei tohi koosneda vaid numbritest",
+      "username_banned": "Kasutajanimi on serverireeglite alusel keelatud",
+      "username_invalid": "Kasutajanimi või sisaldada vaid väiketähti, numbreid ja märke . _ - + / =",
+      "username_invalid_chars": "Kasutajanimi sisaldab keelatud märke. Kasuta väiketähti, numbreid ja märke . _ - + / =",
+      "username_not_allowed": "Kasutajanimi pole serveri reeglite alusel lubatud",
+      "username_taken": "Selline kasutajanimi on juba olemas",
+      "username_too_long": "Kasutajanimi on liiga pikk",
+      "username_too_short": "Kasutajanimi on liiga lühike"
     },
     "last_active": {
       "active_date": "Viimati kasutusel {{relativeDate}}",
@@ -137,6 +156,14 @@
     "oauth2_session_detail": {
       "client_details_name": "Nimi",
       "client_title": "Kliendi teave"
+    },
+    "page_titles": {
+      "client": "App details",
+      "email_in_use": "Email address in use",
+      "not_found": "Page not found",
+      "reset_identity": "Reset identity",
+      "session": "Session details",
+      "sessions": "Sessions"
     },
     "pagination_controls": {
       "total": "Kokku: {{totalCount}}"
@@ -225,6 +252,21 @@
         "user_inputs": "Salasõnas ei peaks olema isiklikku ega selle veebilehega seotud andmeid.",
         "word_by_itself": "Üksikute sõnade äraarvamine on lihtne."
       }
+    },
+    "register": {
+      "call_to_login": "Sul on kasutajakonto juba olemas?",
+      "captcha_incomplete": "Enne jätkamist palun lahenda robotilõks",
+      "captcha_loading": "Robotilõks on veel laadimas, palun oota hetke",
+      "continue_with_email": "Jätka e-posti aadressiga",
+      "continue_with_password": "Jätka salasõnaga",
+      "continue_with_provider": "Jätka teenusepakkujaga {{provider}}",
+      "or_separator": "või",
+      "password_confirm_label": "Korda salasõna",
+      "password_label": "Salasõna",
+      "terms_of_service": "Ma nõustun teenuse <a>kasutustingimustega</a>",
+      "username_available": "See kasutajanimi on saadaval",
+      "username_check_failed": "Me ei suutnud kontrollida, kas see kasutajanimi on saadaval",
+      "username_checking": "Kontrollin saadavust…"
     },
     "reset_cross_signing": {
       "cancelled": {

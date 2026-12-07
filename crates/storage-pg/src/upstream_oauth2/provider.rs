@@ -1,4 +1,4 @@
-// Copyright 2026 Element Creations Ltd.
+// Copyright 2025, 2026 Element Creations Ltd.
 // Copyright 2024, 2025 New Vector Ltd.
 // Copyright 2022-2024 The Matrix.org Foundation C.I.C.
 //
@@ -18,7 +18,7 @@ use mas_storage::{
     },
 };
 use opentelemetry_semantic_conventions::attribute::DB_QUERY_TEXT;
-use rand::RngCore;
+use rand::Rng;
 use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query, enum_def};
 use sea_query_sqlx::SqlxBinder;
 use sqlx::{PgConnection, types::Json};
@@ -200,10 +200,8 @@ impl TryFrom<ProviderLookup> for UpstreamOAuthProvider {
                     .source(e)
             })?;
 
-        let additional_authorization_parameters = value
-            .additional_parameters
-            .map(|Json(x)| x)
-            .unwrap_or_default();
+        let additional_authorization_parameters =
+            value.additional_parameters.map_or_default(|Json(x)| x);
 
         let on_backchannel_logout = value.on_backchannel_logout.parse().map_err(|e| {
             DatabaseInconsistencyError::on("upstream_oauth_providers")
@@ -267,7 +265,6 @@ impl UpstreamOAuthProviderRepository for PgUpstreamOAuthProviderRepository<'_> {
             db.query.text,
             upstream_oauth_provider.id = %id,
         ),
-        err,
     )]
     async fn lookup(&mut self, id: Ulid) -> Result<Option<UpstreamOAuthProvider>, Self::Error> {
         let res = sqlx::query_as!(
@@ -326,11 +323,10 @@ impl UpstreamOAuthProviderRepository for PgUpstreamOAuthProviderRepository<'_> {
             upstream_oauth_provider.issuer = params.issuer,
             upstream_oauth_provider.client_id = %params.client_id,
         ),
-        err,
     )]
     async fn add(
         &mut self,
-        rng: &mut (dyn RngCore + Send),
+        rng: &mut (dyn Rng + Send),
         clock: &dyn Clock,
         params: UpstreamOAuthProviderParams,
     ) -> Result<UpstreamOAuthProvider, Self::Error> {
@@ -450,7 +446,6 @@ impl UpstreamOAuthProviderRepository for PgUpstreamOAuthProviderRepository<'_> {
             db.query.text,
             upstream_oauth_provider.id = %id,
         ),
-        err,
     )]
     async fn delete_by_id(&mut self, id: Ulid) -> Result<(), Self::Error> {
         // Delete the authorization sessions first, as they have a foreign key
@@ -518,7 +513,6 @@ impl UpstreamOAuthProviderRepository for PgUpstreamOAuthProviderRepository<'_> {
             upstream_oauth_provider.issuer = params.issuer,
             upstream_oauth_provider.client_id = %params.client_id,
         ),
-        err,
     )]
     async fn upsert(
         &mut self,
@@ -673,7 +667,6 @@ impl UpstreamOAuthProviderRepository for PgUpstreamOAuthProviderRepository<'_> {
             db.query.text,
             %upstream_oauth_provider.id,
         ),
-        err,
     )]
     async fn disable(
         &mut self,
@@ -707,7 +700,6 @@ impl UpstreamOAuthProviderRepository for PgUpstreamOAuthProviderRepository<'_> {
         fields(
             db.query.text,
         ),
-        err,
     )]
     async fn list(
         &mut self,
@@ -923,7 +915,6 @@ impl UpstreamOAuthProviderRepository for PgUpstreamOAuthProviderRepository<'_> {
         fields(
             db.query.text,
         ),
-        err,
     )]
     async fn count(
         &mut self,
@@ -957,7 +948,6 @@ impl UpstreamOAuthProviderRepository for PgUpstreamOAuthProviderRepository<'_> {
         fields(
             db.query.text,
         ),
-        err,
     )]
     async fn all_enabled(&mut self) -> Result<Vec<UpstreamOAuthProvider>, Self::Error> {
         let res = sqlx::query_as!(

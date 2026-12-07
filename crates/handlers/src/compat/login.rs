@@ -31,7 +31,7 @@ use mas_storage::{
     user::{UserPasswordRepository, UserRepository},
 };
 use opentelemetry::{Key, KeyValue, metrics::Counter};
-use rand::{CryptoRng, RngCore};
+use rand::{CryptoRng, Rng};
 use serde::{Deserialize, Serialize};
 use serde_with::{DurationMilliSeconds, serde_as, skip_serializing_none};
 use thiserror::Error;
@@ -495,6 +495,11 @@ pub(crate) async fn post(
         )
         .await
     {
+        tracing::warn!(
+            error = ?err,
+            "Failed to provision the device on the homeserver, ending the session"
+        );
+
         // Something went wrong, let's end this session and schedule a device sync
         let mut repo = repository_factory.create().await?;
         let session = repo.compat_session().finish(&clock, session).await?;
@@ -533,7 +538,7 @@ pub(crate) async fn post(
 /// [`Policy::evaluate_compat_login`], return the appropriate `RouteError`
 /// response.
 async fn process_violations_for_compat_login(
-    rng: &mut (dyn RngCore + Send),
+    rng: &mut (dyn Rng + Send),
     clock: &dyn Clock,
     repo: &mut BoxRepository,
     session_limit_config: Option<&SessionLimitConfig>,
@@ -772,7 +777,7 @@ async fn find_lru_compat_sessions_flawed(
 }
 
 async fn token_login(
-    rng: &mut (dyn RngCore + Send),
+    rng: &mut (dyn Rng + Send),
     clock: &dyn Clock,
     repo: &mut BoxRepository,
     policy: &mut Policy,
@@ -913,7 +918,7 @@ async fn token_login(
 }
 
 async fn user_password_login(
-    mut rng: &mut (impl RngCore + CryptoRng + Send),
+    rng: &mut (impl CryptoRng + Send),
     clock: &impl Clock,
     password_manager: &PasswordManager,
     limiter: &Limiter,
@@ -954,7 +959,7 @@ async fn user_password_login(
 
     match password_manager
         .verify_and_upgrade(
-            &mut rng,
+            &mut *rng,
             user_password.version,
             password,
             user_password.hashed_password.clone(),
@@ -965,7 +970,7 @@ async fn user_password_login(
             // Save the upgraded password if needed
             repo.user_password()
                 .add(
-                    &mut rng,
+                    &mut *rng,
                     clock,
                     &user,
                     version,
@@ -988,7 +993,7 @@ async fn user_password_login(
     let device = if let Some(requested_device_id) = requested_device_id {
         Device::from(requested_device_id)
     } else {
-        Device::generate(&mut rng)
+        Device::generate(&mut *rng)
     };
 
     let session_replaced = repo
@@ -1012,7 +1017,7 @@ async fn user_password_login(
     let session = repo
         .compat_session()
         .add(
-            &mut rng,
+            &mut *rng,
             clock,
             &user,
             device,
@@ -1036,7 +1041,7 @@ mod tests {
     use assert_matches::assert_matches;
     use hyper::Request;
     use mas_matrix::{HomeserverConnection, ProvisionRequest};
-    use rand::distributions::{Alphanumeric, DistString};
+    use rand::distr::{Alphanumeric, SampleString};
     use sqlx::PgPool;
 
     use super::*;

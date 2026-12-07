@@ -31,14 +31,14 @@ use mas_data_model::{
 use mas_i18n::DataLocale;
 use mas_iana::jose::JsonWebSignatureAlg;
 use mas_policy::{Violation, ViolationVariant};
-use mas_router::{Account, GraphQL, PostAuthAction, UrlBuilder};
+use mas_router::{Account, GraphQL, Login, PostAuthAction, UrlBuilder};
 use oauth2_types::{
     requests::ResponseMode,
     scope::{OPENID, Scope},
 };
 use rand::{
-    Rng, SeedableRng,
-    distributions::{Alphanumeric, DistString},
+    RngExt, SeedableRng,
+    distr::{Alphanumeric, SampleString},
 };
 use rand_chacha::ChaCha8Rng;
 use serde::{Deserialize, Serialize, ser::SerializeStruct};
@@ -113,7 +113,7 @@ pub trait TemplateContext: Serialize {
     ///
     /// This is then used to check for template validity in unit tests and in
     /// the CLI (`cargo run -- templates check`)
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         now: chrono::DateTime<Utc>,
         rng: &mut R,
         locales: &[DataLocale],
@@ -151,7 +151,7 @@ pub(crate) fn sample_list<T: TemplateContext>(samples: Vec<T>) -> BTreeMap<Sampl
 }
 
 impl TemplateContext for () {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         _now: chrono::DateTime<Utc>,
         _rng: &mut R,
         _locales: &[DataLocale],
@@ -188,7 +188,7 @@ impl<T> std::ops::Deref for WithLanguage<T> {
 }
 
 impl<T: TemplateContext> TemplateContext for WithLanguage<T> {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         now: chrono::DateTime<Utc>,
         rng: &mut R,
         locales: &[DataLocale],
@@ -197,7 +197,7 @@ impl<T: TemplateContext> TemplateContext for WithLanguage<T> {
         Self: Sized,
     {
         // Create a forked RNG so we make samples deterministic between locales
-        let rng = ChaCha8Rng::from_rng(rng).unwrap();
+        let rng = ChaCha8Rng::from_rng(&mut *rng);
         locales
             .iter()
             .flat_map(|locale| {
@@ -227,7 +227,7 @@ pub struct WithCsrf<T> {
 }
 
 impl<T: TemplateContext> TemplateContext for WithCsrf<T> {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         now: chrono::DateTime<Utc>,
         rng: &mut R,
         locales: &[DataLocale],
@@ -260,7 +260,7 @@ pub struct WithSession<T> {
 }
 
 impl<T: TemplateContext> TemplateContext for WithSession<T> {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         now: chrono::DateTime<Utc>,
         rng: &mut R,
         locales: &[DataLocale],
@@ -298,7 +298,7 @@ pub struct WithOptionalSession<T> {
 }
 
 impl<T: TemplateContext> TemplateContext for WithOptionalSession<T> {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         now: chrono::DateTime<Utc>,
         rng: &mut R,
         locales: &[DataLocale],
@@ -349,7 +349,7 @@ impl Serialize for EmptyContext {
 }
 
 impl TemplateContext for EmptyContext {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         _now: chrono::DateTime<Utc>,
         _rng: &mut R,
         _locales: &[DataLocale],
@@ -377,7 +377,7 @@ impl IndexContext {
 }
 
 impl TemplateContext for IndexContext {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         _now: chrono::DateTime<Utc>,
         _rng: &mut R,
         _locales: &[DataLocale],
@@ -423,7 +423,7 @@ impl AppContext {
 }
 
 impl TemplateContext for AppContext {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         _now: chrono::DateTime<Utc>,
         _rng: &mut R,
         _locales: &[DataLocale],
@@ -456,7 +456,7 @@ impl ApiDocContext {
 }
 
 impl TemplateContext for ApiDocContext {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         _now: chrono::DateTime<Utc>,
         _rng: &mut R,
         _locales: &[DataLocale],
@@ -545,10 +545,15 @@ pub struct LoginContext {
     form: FormState<LoginFormField>,
     next: Option<PostAuthContext>,
     providers: Vec<UpstreamOAuthProvider>,
+
+    /// The client asked for the password method: the upstream providers and
+    /// the link to create an account are hidden, since the request is to log
+    /// in with a password and nothing else.
+    password_only: bool,
 }
 
 impl TemplateContext for LoginContext {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         _now: chrono::DateTime<Utc>,
         _rng: &mut R,
         _locales: &[DataLocale],
@@ -562,11 +567,13 @@ impl TemplateContext for LoginContext {
                 form: FormState::default(),
                 next: None,
                 providers: Vec::new(),
+                password_only: false,
             },
             LoginContext {
                 form: FormState::default(),
                 next: None,
                 providers: Vec::new(),
+                password_only: true,
             },
             LoginContext {
                 form: FormState::default()
@@ -580,12 +587,14 @@ impl TemplateContext for LoginContext {
                     ),
                 next: None,
                 providers: Vec::new(),
+                password_only: false,
             },
             LoginContext {
                 form: FormState::default()
                     .with_error_on_field(LoginFormField::Username, FieldError::Exists),
                 next: None,
                 providers: Vec::new(),
+                password_only: false,
             },
         ])
     }
@@ -607,6 +616,16 @@ impl LoginContext {
     #[must_use]
     pub fn with_upstream_providers(self, providers: Vec<UpstreamOAuthProvider>) -> Self {
         Self { providers, ..self }
+    }
+
+    /// Hide everything but the password form, see
+    /// [`LoginContext::password_only`]
+    #[must_use]
+    pub fn with_password_only(self, password_only: bool) -> Self {
+        Self {
+            password_only,
+            ..self
+        }
     }
 
     /// Add a post authentication action to the context
@@ -648,15 +667,47 @@ impl FormField for RegisterFormField {
     }
 }
 
-/// Context used by the `register.html` template
-#[derive(Serialize, Default)]
+/// An upstream OAuth 2.0 provider, as rendered by the registration page island
+#[derive(Serialize)]
+struct RegisterPageProvider {
+    name: String,
+    brand: Option<String>,
+    /// Submitted back as the `provider` field of the registration form
+    id: String,
+}
+
+impl RegisterPageProvider {
+    fn new(provider: UpstreamOAuthProvider) -> Self {
+        let name = provider
+            .human_name
+            .or_else(|| {
+                provider
+                    .issuer
+                    .as_deref()
+                    .map(|issuer| crate::functions::simplify_url(issuer, true))
+            })
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| provider.id.to_string());
+
+        Self {
+            name,
+            brand: provider.brand_name,
+            id: provider.id.to_string(),
+        }
+    }
+}
+
+/// Context used by the `register/index.html` template
+#[derive(Serialize)]
 pub struct RegisterContext {
-    providers: Vec<UpstreamOAuthProvider>,
-    next: Option<PostAuthContext>,
+    providers: Vec<RegisterPageProvider>,
+    login_link: String,
+    form: FormState<RegisterFormField>,
+    graphql_endpoint: String,
 }
 
 impl TemplateContext for RegisterContext {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         _now: chrono::DateTime<Utc>,
         _rng: &mut R,
         _locales: &[DataLocale],
@@ -664,71 +715,36 @@ impl TemplateContext for RegisterContext {
     where
         Self: Sized,
     {
-        sample_list(vec![RegisterContext {
-            providers: Vec::new(),
-            next: None,
-        }])
+        let url_builder = UrlBuilder::new("https://example.com/".parse().unwrap(), None, None);
+        // TODO: samples with errors and with upstream providers
+        sample_list(vec![RegisterContext::new(&url_builder, Vec::new(), None)])
     }
 }
 
 impl RegisterContext {
-    /// Create a new context with the given upstream providers
+    /// Create a new context with the given upstream providers, resolving the
+    /// URLs used by the client-side island from the given [`UrlBuilder`]
     #[must_use]
-    pub fn new(providers: Vec<UpstreamOAuthProvider>) -> Self {
+    pub fn new(
+        url_builder: &UrlBuilder,
+        providers: Vec<UpstreamOAuthProvider>,
+        post_auth_action: Option<&PostAuthAction>,
+    ) -> Self {
         Self {
-            providers,
-            next: None,
-        }
-    }
-
-    /// Add a post authentication action to the context
-    #[must_use]
-    pub fn with_post_action(self, next: PostAuthContext) -> Self {
-        Self {
-            next: Some(next),
-            ..self
-        }
-    }
-}
-
-/// Context used by the `password_register.html` template
-#[derive(Serialize, Default)]
-pub struct PasswordRegisterContext {
-    form: FormState<RegisterFormField>,
-    next: Option<PostAuthContext>,
-}
-
-impl TemplateContext for PasswordRegisterContext {
-    fn sample<R: Rng>(
-        _now: chrono::DateTime<Utc>,
-        _rng: &mut R,
-        _locales: &[DataLocale],
-    ) -> BTreeMap<SampleIdentifier, Self>
-    where
-        Self: Sized,
-    {
-        // TODO: samples with errors
-        sample_list(vec![PasswordRegisterContext {
+            providers: providers
+                .into_iter()
+                .map(RegisterPageProvider::new)
+                .collect(),
+            login_link: url_builder.relative_url_for(&Login::from(post_auth_action.cloned())),
             form: FormState::default(),
-            next: None,
-        }])
+            graphql_endpoint: url_builder.relative_url_for(&GraphQL),
+        }
     }
-}
 
-impl PasswordRegisterContext {
-    /// Add an error on the registration form
+    /// Set the state of the registration form
     #[must_use]
     pub fn with_form_state(self, form: FormState<RegisterFormField>) -> Self {
         Self { form, ..self }
-    }
-
-    /// Add a post authentication action to the context
-    #[must_use]
-    pub fn with_post_action(self, next: PostAuthContext) -> Self {
-        Self {
-            next: Some(next),
-            ..self
-        }
     }
 }
 
@@ -742,7 +758,7 @@ pub struct ConsentContext {
 }
 
 impl TemplateContext for ConsentContext {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         now: chrono::DateTime<Utc>,
         rng: &mut R,
         _locales: &[DataLocale],
@@ -818,7 +834,7 @@ pub struct PolicyViolationContext {
 }
 
 impl TemplateContext for PolicyViolationContext {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         now: chrono::DateTime<Utc>,
         rng: &mut R,
         _locales: &[DataLocale],
@@ -976,7 +992,7 @@ pub struct CompatLoginPolicyViolationContext {
 }
 
 impl TemplateContext for CompatLoginPolicyViolationContext {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         _now: chrono::DateTime<Utc>,
         _rng: &mut R,
         _locales: &[DataLocale],
@@ -1048,7 +1064,7 @@ pub struct CompatSsoContext {
 }
 
 impl TemplateContext for CompatSsoContext {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         now: chrono::DateTime<Utc>,
         rng: &mut R,
         _locales: &[DataLocale],
@@ -1120,7 +1136,7 @@ impl EmailRecoveryContext {
 }
 
 impl TemplateContext for EmailRecoveryContext {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         now: chrono::DateTime<Utc>,
         rng: &mut R,
         _locales: &[DataLocale],
@@ -1185,7 +1201,7 @@ impl EmailVerificationContext {
 }
 
 impl TemplateContext for EmailVerificationContext {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         now: chrono::DateTime<Utc>,
         rng: &mut R,
         _locales: &[DataLocale],
@@ -1257,7 +1273,7 @@ impl RegisterStepsVerifyEmailContext {
 }
 
 impl TemplateContext for RegisterStepsVerifyEmailContext {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         now: chrono::DateTime<Utc>,
         rng: &mut R,
         _locales: &[DataLocale],
@@ -1297,7 +1313,7 @@ impl RegisterStepsEmailInUseContext {
 }
 
 impl TemplateContext for RegisterStepsEmailInUseContext {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         _now: chrono::DateTime<Utc>,
         _rng: &mut R,
         _locales: &[DataLocale],
@@ -1352,7 +1368,7 @@ impl RegisterStepsDisplayNameContext {
 }
 
 impl TemplateContext for RegisterStepsDisplayNameContext {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         _now: chrono::DateTime<chrono::Utc>,
         _rng: &mut R,
         _locales: &[DataLocale],
@@ -1407,7 +1423,7 @@ impl RegisterStepsRegistrationTokenContext {
 }
 
 impl TemplateContext for RegisterStepsRegistrationTokenContext {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         _now: chrono::DateTime<chrono::Utc>,
         _rng: &mut R,
         _locales: &[DataLocale],
@@ -1458,7 +1474,7 @@ impl RecoveryStartContext {
 }
 
 impl TemplateContext for RecoveryStartContext {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         _now: chrono::DateTime<Utc>,
         _rng: &mut R,
         _locales: &[DataLocale],
@@ -1500,7 +1516,7 @@ impl RecoveryProgressContext {
 }
 
 impl TemplateContext for RecoveryProgressContext {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         now: chrono::DateTime<Utc>,
         rng: &mut R,
         _locales: &[DataLocale],
@@ -1546,7 +1562,7 @@ impl RecoveryExpiredContext {
 }
 
 impl TemplateContext for RecoveryExpiredContext {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         now: chrono::DateTime<Utc>,
         rng: &mut R,
         _locales: &[DataLocale],
@@ -1610,7 +1626,7 @@ impl RecoveryFinishContext {
 }
 
 impl TemplateContext for RecoveryFinishContext {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         now: chrono::DateTime<Utc>,
         rng: &mut R,
         _locales: &[DataLocale],
@@ -1659,7 +1675,7 @@ impl UpstreamExistingLinkContext {
 }
 
 impl TemplateContext for UpstreamExistingLinkContext {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         now: chrono::DateTime<Utc>,
         rng: &mut R,
         _locales: &[DataLocale],
@@ -1697,7 +1713,7 @@ impl UpstreamSuggestLink {
 }
 
 impl TemplateContext for UpstreamSuggestLink {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         now: chrono::DateTime<Utc>,
         rng: &mut R,
         _locales: &[DataLocale],
@@ -1826,7 +1842,7 @@ impl UpstreamRegister {
 }
 
 impl TemplateContext for UpstreamRegister {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         now: chrono::DateTime<Utc>,
         _rng: &mut R,
         _locales: &[DataLocale],
@@ -1913,7 +1929,7 @@ impl DeviceLinkContext {
 }
 
 impl TemplateContext for DeviceLinkContext {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         _now: chrono::DateTime<Utc>,
         _rng: &mut R,
         _locales: &[DataLocale],
@@ -1952,7 +1968,7 @@ impl DeviceConsentContext {
 }
 
 impl TemplateContext for DeviceConsentContext {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         now: chrono::DateTime<Utc>,
         rng: &mut R,
         _locales: &[DataLocale],
@@ -1960,12 +1976,26 @@ impl TemplateContext for DeviceConsentContext {
     where
         Self: Sized,
     {
+        let browser_session_id = Ulid::from_datetime_with_rng(now, rng);
+        let states = [
+            mas_data_model::DeviceCodeGrantState::Pending,
+            mas_data_model::DeviceCodeGrantState::Rejected {
+                browser_session_id,
+                rejected_at: now,
+            },
+            mas_data_model::DeviceCodeGrantState::Fulfilled {
+                browser_session_id,
+                fulfilled_at: now,
+            },
+        ];
+
         sample_list(Client::samples(now, rng)
             .into_iter()
-            .map(|client|  {
+            .flat_map(|client| states.iter().cloned().map(move |state| (client.clone(), state)))
+            .map(|(client, state)|  {
                 let grant = DeviceCodeGrant {
                     id: Ulid::from_datetime_with_rng(now, rng),
-                    state: mas_data_model::DeviceCodeGrantState::Pending,
+                    state,
                     client_id: client.id,
                     scope: [OPENID].into_iter().collect(),
                     user_code: mas_data_model::generate_user_code(rng),
@@ -1995,10 +2025,9 @@ impl TemplateContext for DeviceConsentContext {
 pub struct AccountInactiveContext {
     user: User,
 
-    /// The action to continue after signing out and back in from the
-    /// interstitial. Absent when there is no continuation to preserve.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    post_logout_action: Option<PostAuthAction>,
+    /// The login page parameters to restore after signing out from the
+    /// interstitial.
+    post_logout_action: Login,
 }
 
 impl AccountInactiveContext {
@@ -2007,20 +2036,20 @@ impl AccountInactiveContext {
     pub fn new(user: User) -> Self {
         Self {
             user,
-            post_logout_action: None,
+            post_logout_action: Login::default(),
         }
     }
 
-    /// Set the action to continue once the user has signed out and back in
+    /// Set the login page parameters to restore once the user has signed out
     #[must_use]
-    pub fn with_post_auth_action(mut self, action: Option<PostAuthAction>) -> Self {
-        self.post_logout_action = action;
+    pub fn with_post_logout_login(mut self, login: impl Into<Login>) -> Self {
+        self.post_logout_action = login.into();
         self
     }
 }
 
 impl TemplateContext for AccountInactiveContext {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         now: chrono::DateTime<Utc>,
         rng: &mut R,
         _locales: &[DataLocale],
@@ -2038,7 +2067,7 @@ impl TemplateContext for AccountInactiveContext {
                     [
                         AccountInactiveContext::new(user.clone()),
                         AccountInactiveContext::new(user)
-                            .with_post_auth_action(Some(action.clone())),
+                            .with_post_logout_login(Some(action.clone())),
                     ]
                 })
                 .collect(),
@@ -2065,7 +2094,7 @@ impl DeviceNameContext {
 }
 
 impl TemplateContext for DeviceNameContext {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         now: chrono::DateTime<Utc>,
         rng: &mut R,
         _locales: &[DataLocale],
@@ -2091,7 +2120,7 @@ pub struct FormPostContext<T> {
 }
 
 impl<T: TemplateContext> TemplateContext for FormPostContext<T> {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         now: chrono::DateTime<Utc>,
         rng: &mut R,
         locales: &[DataLocale],
@@ -2173,7 +2202,7 @@ impl std::fmt::Display for ErrorContext {
 }
 
 impl TemplateContext for ErrorContext {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         _now: chrono::DateTime<Utc>,
         _rng: &mut R,
         _locales: &[DataLocale],
@@ -2267,7 +2296,7 @@ impl NotFoundContext {
 }
 
 impl TemplateContext for NotFoundContext {
-    fn sample<R: Rng>(
+    fn sample<R: RngExt>(
         _now: DateTime<Utc>,
         _rng: &mut R,
         _locales: &[DataLocale],

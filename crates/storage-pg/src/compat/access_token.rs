@@ -1,3 +1,4 @@
+// Copyright 2025, 2026 Element Creations Ltd.
 // Copyright 2024, 2025 New Vector Ltd.
 // Copyright 2022-2024 The Matrix.org Foundation C.I.C.
 //
@@ -8,7 +9,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
 use mas_data_model::{Clock, CompatAccessToken, CompatSession, UlidExt as _};
 use mas_storage::compat::CompatAccessTokenRepository;
-use rand::RngCore;
+use rand::Rng;
 use sqlx::PgConnection;
 use ulid::Ulid;
 use uuid::Uuid;
@@ -60,7 +61,6 @@ impl CompatAccessTokenRepository for PgCompatAccessTokenRepository<'_> {
             db.query.text,
             compat_session.id = %id,
         ),
-        err,
     )]
     async fn lookup(&mut self, id: Ulid) -> Result<Option<CompatAccessToken>, Self::Error> {
         let res = sqlx::query_as!(
@@ -93,7 +93,6 @@ impl CompatAccessTokenRepository for PgCompatAccessTokenRepository<'_> {
         fields(
             db.query.text,
         ),
-        err,
     )]
     async fn find_by_token(
         &mut self,
@@ -132,11 +131,10 @@ impl CompatAccessTokenRepository for PgCompatAccessTokenRepository<'_> {
             %compat_session.id,
             user.id = %compat_session.user_id,
         ),
-        err,
     )]
     async fn add(
         &mut self,
-        rng: &mut (dyn RngCore + Send),
+        rng: &mut (dyn Rng + Send),
         clock: &dyn Clock,
         compat_session: &CompatSession,
         token: String,
@@ -181,7 +179,6 @@ impl CompatAccessTokenRepository for PgCompatAccessTokenRepository<'_> {
             %compat_access_token.id,
             compat_session.id = %compat_access_token.session_id,
         ),
-        err,
     )]
     async fn expire(
         &mut self,

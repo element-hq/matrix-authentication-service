@@ -847,13 +847,13 @@
           "description": "GraphQL endpoint",
           "type": "object",
           "properties": {
-            "undocumented_oauth2_access": {
-              "description": "Allow access for OAuth 2.0 clients (undocumented)",
-              "type": "boolean"
-            },
             "name": {
               "type": "string",
               "const": "graphql"
+            },
+            "undocumented_oauth2_access": {
+              "description": "Allow access for OAuth 2.0 clients (undocumented)",
+              "type": "boolean"
             }
           },
           "required": [
@@ -890,13 +890,13 @@
           "description": "Static files",
           "type": "object",
           "properties": {
-            "path": {
-              "description": "Path to the directory to serve.",
-              "type": "string"
-            },
             "name": {
               "type": "string",
               "const": "assets"
+            },
+            "path": {
+              "description": "Path to the directory to serve.",
+              "type": "string"
             }
           },
           "required": [
@@ -1490,7 +1490,7 @@
           "maximum": 1.0
         },
         "traces_sample_rate": {
-          "description": "Sample rate for tracing transactions\n\nDefaults to `0.0` if not set.",
+          "description": "Sample rate for tracing transactions\n\nTracing is disabled if not set. A rate of `0.0` still records the\ntransactions of requests with a sampled `sentry-trace` header.",
           "type": [
             "number",
             "null"
@@ -1879,6 +1879,13 @@
           "type": "string",
           "format": "uri",
           "default": "http://localhost:8008/"
+        },
+        "socket": {
+          "description": "Path to a Unix socket through which to connect to the homeserver\n\nWhen set, `endpoint` is not used to locate the homeserver. It still\ndetermines the scheme, the `Host` header and the base path of the\nrequests.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       }
     },
@@ -2027,6 +2034,18 @@
           "default": {
             "burst": 10,
             "per_second": 0.016666666666666666
+          },
+          "allOf": [
+            {
+              "$ref": "#/definitions/RateLimiterConfiguration"
+            }
+          ]
+        },
+        "username_availability": {
+          "description": "Controls how often the registration form can check whether a username\nis available, based on source address.\n\nThe form checks the username as it is typed. This limit makes it\nharder to use those checks to find out which usernames exist.",
+          "default": {
+            "burst": 5,
+            "per_second": 1.0
           },
           "allOf": [
             {

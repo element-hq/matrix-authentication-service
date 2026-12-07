@@ -135,15 +135,7 @@ impl TryFrom<AppSessionLookup> for AppSession {
                 Some(is_synapse_admin),
             ) => {
                 let id = compat_session_id.into();
-                let device = device_id_opt
-                    .map(Device::try_from)
-                    .transpose()
-                    .map_err(|e| {
-                        DatabaseInconsistencyError::on("compat_sessions")
-                            .column("device_id")
-                            .row(id)
-                            .source(e)
-                    })?;
+                let device = device_id_opt.map(Device::from);
 
                 let state = match finished_at {
                     None => CompatSessionState::Valid,
@@ -283,7 +275,6 @@ impl AppSessionRepository for PgAppSessionRepository<'_> {
             db.query.text,
         ),
         skip_all,
-        err,
     )]
     async fn list(
         &mut self,
@@ -439,7 +430,6 @@ impl AppSessionRepository for PgAppSessionRepository<'_> {
             db.query.text,
         ),
         skip_all,
-        err,
     )]
     async fn count(&mut self, filter: AppSessionFilter<'_>) -> Result<usize, Self::Error> {
         let (compat_filter, oauth2_filter) = split_filter(filter);
@@ -491,7 +481,6 @@ impl AppSessionRepository for PgAppSessionRepository<'_> {
             %device_id = device.as_str()
         ),
         skip_all,
-        err,
     )]
     async fn finish_sessions_to_replace_device(
         &mut self,
@@ -595,11 +584,11 @@ mod tests {
         assert_eq!(repo.app_session().count(finished).await.unwrap(), 0);
 
         let full_list = repo.app_session().list(all, pagination).await.unwrap();
-        assert!(full_list.edges.is_empty());
+        assert_eq!(full_list.edges, []);
         let active_list = repo.app_session().list(active, pagination).await.unwrap();
-        assert!(active_list.edges.is_empty());
+        assert_eq!(active_list.edges, []);
         let finished_list = repo.app_session().list(finished, pagination).await.unwrap();
-        assert!(finished_list.edges.is_empty());
+        assert_eq!(finished_list.edges, []);
 
         // Start a compat session for that user
         let device = Device::generate(&mut rng);
@@ -626,7 +615,7 @@ mod tests {
             AppSession::Compat(Box::new(compat_session.clone()))
         );
         let finished_list = repo.app_session().list(finished, pagination).await.unwrap();
-        assert!(finished_list.edges.is_empty());
+        assert_eq!(finished_list.edges, []);
 
         // Finish the session
         let compat_session = repo
@@ -646,7 +635,7 @@ mod tests {
             AppSession::Compat(Box::new(compat_session.clone()))
         );
         let active_list = repo.app_session().list(active, pagination).await.unwrap();
-        assert!(active_list.edges.is_empty());
+        assert_eq!(active_list.edges, []);
         let finished_list = repo.app_session().list(finished, pagination).await.unwrap();
         assert_eq!(finished_list.edges.len(), 1);
         assert_eq!(
@@ -655,9 +644,9 @@ mod tests {
         );
 
         // Start an OAuth2 session
-        let client = repo
+        let (client, _) = repo
             .oauth2_client()
-            .add(
+            .add_or_reuse(
                 &mut rng,
                 &clock,
                 vec!["https://example.com/redirect".parse().unwrap()],
@@ -749,7 +738,7 @@ mod tests {
         );
 
         let active_list = repo.app_session().list(active, pagination).await.unwrap();
-        assert!(active_list.edges.is_empty());
+        assert_eq!(active_list.edges, []);
 
         let finished_list = repo.app_session().list(finished, pagination).await.unwrap();
         assert_eq!(finished_list.edges.len(), 2);
@@ -792,7 +781,7 @@ mod tests {
         let filter = AppSessionFilter::new().for_user(&user2);
         assert_eq!(repo.app_session().count(filter).await.unwrap(), 0);
         let list = repo.app_session().list(filter, pagination).await.unwrap();
-        assert!(list.edges.is_empty());
+        assert_eq!(list.edges, []);
     }
 
     /// Test the created-at filters on [`AppSessionFilter`]: they should apply
@@ -824,9 +813,9 @@ mod tests {
         clock.advance(Duration::try_minutes(1).unwrap());
 
         // Create an OAuth2 session for the same user
-        let client = repo
+        let (client, _) = repo
             .oauth2_client()
-            .add(
+            .add_or_reuse(
                 &mut rng,
                 &clock,
                 vec!["https://example.com/redirect".parse().unwrap()],

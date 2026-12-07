@@ -26,12 +26,14 @@
   },
   "common": {
     "e2ee": "Végpontok közti titkosítás",
+    "email_address": "E-mail-cím",
     "loading": "Betöltés…",
     "next": "Következő",
     "password": "Jelszó",
     "previous": "Előző",
     "saved": "Mentve",
-    "saving": "Mentés…"
+    "saving": "Mentés…",
+    "username": "Felhasználónév"
   },
   "frontend": {
     "account": {
@@ -113,8 +115,25 @@
       "title": "Valamilyen hiba történt"
     },
     "errors": {
+      "captcha": "A CAPTCHA ellenőrzés sikertelen, próbálja újra",
+      "email_banned": "Az e-mail-címet a kiszolgáló-házirend tiltja",
+      "email_domain_banned": "Az e-mail-tartományt a kiszolgáló-házirend tiltja",
+      "email_domain_not_allowed": "Az e-mail-tartományt nem engedélyezi a kiszolgáló-házirend",
+      "email_not_allowed": "Az e-mail-címet nem engedélyezi a kiszolgáló-házirend",
+      "field_invalid": "Ez a mező érvénytelen",
       "field_required": "Ez a mező kötelező",
-      "rate_limit_exceeded": "Túl sok kérést adott fel egy rövid időszak alatt. Várjon néhány percet, és próbálja újra."
+      "invalid_email": "Adjon meg egy érvényes e-mail-címet",
+      "password_mismatch": "A jelszómezők nem egyeznek",
+      "rate_limit_exceeded": "Túl sok kérést adott fel egy rövid időszak alatt. Várjon néhány percet, és próbálja újra.",
+      "unspecified": "Valami hiba történt. Próbálja újra.",
+      "username_all_numeric": "A felhasználónév nem állhat pusztán számokból",
+      "username_banned": "A felhasználónevet a kiszolgáló-házirend tiltja",
+      "username_invalid": "A felhasználónév csak kisbetűket, számokat és a következő karaktereket tartalmazhatja: . _ - + / =",
+      "username_invalid_chars": "A felhasználónév érvénytelen karaktereket tartalmaz. Csak kisbetűket, számokat és a következő karaktereket használja: . _ - + / =",
+      "username_not_allowed": "A felhasználónevet nem engedélyezi a kiszolgáló-házirend",
+      "username_taken": "A felhasználónév már foglalt",
+      "username_too_long": "A felhasználónév túl hosszú",
+      "username_too_short": "A felhasználónév túl rövid"
     },
     "last_active": {
       "active_date": "{{relativeDate}} aktív",
@@ -138,6 +157,14 @@
       "client_details_name": "Név",
       "client_title": "Kliensinformációk"
     },
+    "page_titles": {
+      "client": "App details",
+      "email_in_use": "Email address in use",
+      "not_found": "Page not found",
+      "reset_identity": "Reset identity",
+      "session": "Session details",
+      "sessions": "Sessions"
+    },
     "pagination_controls": {
       "total": "Összesen: {{totalCount}}"
     },
@@ -145,14 +172,14 @@
       "current_password_label": "Jelenlegi jelszó",
       "failure": {
         "description": {
-          "account_locked": "A fiókja zárolva van, és jelenleg nem állítható helyre. Ha erre nem számított, akkor lépjen kapcsolatba a kiszolgáló rendszergazdájával.",
+          "account_locked": "A fiókja zárolva van, és jelenleg nem állítható helyre. Ha erre nem számított, akkor lépjen kapcsolatba a fiókszolgáltatójával.",
           "expired_recovery_ticket": "A helyreállítási hivatkozás lejárt. Kezdje az elejéről a fiókja helyreállítási folyamatát.",
           "invalid_new_password": "A választott új jelszó érvénytelen; lehet, hogy nem felel meg a beállított biztonsági házirendnek.",
           "no_current_password": "Nincs jelenlegi jelszava.",
           "no_such_recovery_ticket": "A helyreállítási hivatkozás érvénytelen. Ha a helyreállítási üzenetből másolta ki a hivatkozást, akkor ellenőrizze, hogy a teljes hivatkozást átmásolta-e.",
           "password_changes_disabled": "A jelszómódosítás le van tiltva.",
           "recovery_ticket_already_used": "A helyreállítási hivatkozás már fel lett használva. Többé nem használható.",
-          "unspecified": "Ez ideiglenes probléma is lehet, így próbálja újra később. Ha a probléma továbbra is fennáll, lépjen kapcsolatba a kiszolgáló rendszergazdájával.",
+          "unspecified": "Ez ideiglenes probléma is lehet, így próbálja újra később. Ha a probléma továbbra is fennáll, lépjen kapcsolatba a fiókszolgáltatójával.",
           "wrong_password": "A jelenlegi jelszóként megadott jelszó helytelen. Próbálja újra."
         },
         "title": "A jelszó frissítése sikertelen"
@@ -226,6 +253,21 @@
         "word_by_itself": "Az egy szavas jelszavak könnyen kitalálhatóak."
       }
     },
+    "register": {
+      "call_to_login": "Már van fiókja?",
+      "captcha_incomplete": "Oldja meg a CAPTCHA-feladatot, mielőtt továbbmenne",
+      "captcha_loading": "A CAPTCHA még betöltődik, várjon egy pillanatot",
+      "continue_with_email": "Folytatás az e-mail-címével",
+      "continue_with_password": "Folytatás jelszóval",
+      "continue_with_provider": "Folytatás ezzel: {{provider}}",
+      "or_separator": "Vagy",
+      "password_confirm_label": "Jelszó megerősítése",
+      "password_label": "Jelszó",
+      "terms_of_service": "Elfogadom a <a>Felhasználási feltételeket</a>",
+      "username_available": "Ez a felhasználónév elérhető",
+      "username_check_failed": "Nem tudtuk ellenőrizni, hogy ez a felhasználónév szabad-e",
+      "username_checking": "Elérhetőség ellenőrzése…"
+    },
     "reset_cross_signing": {
       "cancelled": {
         "description_1": "A folytatáshoz bezárhatja ezt az ablakot, és visszatérhet az alkalmazáshoz.",
@@ -239,7 +281,7 @@
         "positive_1": "A fiókja részletei, a névjegyei, a beállításai és a csevegéslistája meg lesz tartva"
       },
       "failure": {
-        "description": "Ez ideiglenes probléma is lehet, így próbálja újra később. Ha a probléma továbbra is fennáll, lépjen kapcsolatba a kiszolgáló rendszergazdájával.",
+        "description": "Ez ideiglenes probléma is lehet, így próbálja újra később. Ha a probléma továbbra is fennáll, lépjen kapcsolatba a fiókszolgáltatójával.",
         "heading": "A kriptográfiai személyazonossága alaphelyzetbe állításának engedélyezése sikertelen"
       },
       "finish_reset": "Alaphelyzetbe állítás befejezése",

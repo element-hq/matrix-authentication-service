@@ -26,12 +26,14 @@
   },
   "common": {
     "e2ee": "Päästä päähän -salaus",
+    "email_address": "Sähköpostiosoite",
     "loading": "Ladataan…",
     "next": "Seuraava",
     "password": "Salasana",
     "previous": "Edellinen",
     "saved": "Tallennettu",
-    "saving": "Tallennetaan…"
+    "saving": "Tallennetaan…",
+    "username": "Käyttäjänimi"
   },
   "frontend": {
     "account": {
@@ -113,8 +115,25 @@
       "title": "Jokin meni pieleen"
     },
     "errors": {
+      "captcha": "CAPTCHA-vahvistus epäonnistui, yritä uudelleen",
+      "email_banned": "Palvelinkäytäntö kieltää sähköpostin",
+      "email_domain_banned": "Sähköpostin verkkotunnus on kielletty palvelinkäytännössä",
+      "email_domain_not_allowed": "Palvelinkäytäntö ei salli sähköpostin verkkotunnusta",
+      "email_not_allowed": "Palvelinkäytäntö ei salli sähköpostia",
+      "field_invalid": "Tämä kenttä on virheellinen",
       "field_required": "Tämä kenttä on pakollinen",
-      "rate_limit_exceeded": "Olet tehnyt liian monta pyyntöä lyhyessä ajassa. Odota muutama minuutti ja yritä uudelleen."
+      "invalid_email": "Anna kelvollinen sähköpostiosoite",
+      "password_mismatch": "Salasanakentät eivät täsmää",
+      "rate_limit_exceeded": "Olet tehnyt liian monta pyyntöä lyhyessä ajassa. Odota muutama minuutti ja yritä uudelleen.",
+      "unspecified": "Jokin meni pieleen. Yritä uudelleen.",
+      "username_all_numeric": "Käyttäjänimi ei voi koostua pelkästään numeroista",
+      "username_banned": "Palvelinkäytäntö kieltää käyttäjänimen",
+      "username_invalid": "Käyttäjänimi voi sisältää vain pieniä kirjaimia, numeroita ja merkkejä . _ - + / =",
+      "username_invalid_chars": "Käyttäjänimi sisältää virheellisiä merkkejä. Käytä vain pieniä kirjaimia, numeroita ja merkkejä . _ - + / =",
+      "username_not_allowed": "Palvelinkäytäntö ei salli käyttäjänimeä",
+      "username_taken": "Tämä käyttäjänimi on jo käytössä.",
+      "username_too_long": "Käyttäjänimi on liian pitkä",
+      "username_too_short": "Käyttäjänimi on liian lyhyt"
     },
     "last_active": {
       "active_date": "Aktiivinen {{relativeDate}}",
@@ -137,6 +156,14 @@
     "oauth2_session_detail": {
       "client_details_name": "Nimi",
       "client_title": "Sovelluksen tiedot"
+    },
+    "page_titles": {
+      "client": "App details",
+      "email_in_use": "Email address in use",
+      "not_found": "Page not found",
+      "reset_identity": "Reset identity",
+      "session": "Session details",
+      "sessions": "Sessions"
     },
     "pagination_controls": {
       "total": "Yhteensä: {{totalCount}}"
@@ -225,6 +252,21 @@
         "user_inputs": "Henkilökohtaisia tai sivuun liittyviä tietoja ei pitäisi olla.",
         "word_by_itself": "Yksittäiset sanat on helppo arvata."
       }
+    },
+    "register": {
+      "call_to_login": "Onko sinulla jo tili?",
+      "captcha_incomplete": "Suorita CAPTCHA-haaste ennen kuin jatkat",
+      "captcha_loading": "CAPTCHA latautuu vielä, odota hetki",
+      "continue_with_email": "Jatka sähköpostiosoitteella",
+      "continue_with_password": "Jatka salasanalla",
+      "continue_with_provider": "Jatka {{provider}} -tilillä",
+      "or_separator": "Tai",
+      "password_confirm_label": "Vahvista salasana",
+      "password_label": "Salasana",
+      "terms_of_service": "Hyväksyn <a>käyttöehdot</a>",
+      "username_available": "Tämä käyttäjätunnus on vapaa",
+      "username_check_failed": "Emme pystyneet tarkistamaan, onko tämä käyttäjätunnus vapaa",
+      "username_checking": "Tarkistetaan saatavuutta…"
     },
     "reset_cross_signing": {
       "cancelled": {

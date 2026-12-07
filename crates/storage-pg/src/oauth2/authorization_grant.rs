@@ -16,7 +16,7 @@ use mas_data_model::{
 use mas_iana::oauth::PkceCodeChallengeMethod;
 use mas_storage::oauth2::OAuth2AuthorizationGrantRepository;
 use oauth2_types::{requests::ResponseMode, scope::Scope};
-use rand::RngCore;
+use rand::Rng;
 use sqlx::{PgConnection, types::Json};
 use ulid::Ulid;
 use url::Url;
@@ -178,7 +178,7 @@ impl TryFrom<GrantLookup> for AuthorizationGrant {
             response_type_id_token: value.response_type_id_token,
             login_hint: value.login_hint,
             locale: value.locale,
-            raw_parameters: value.raw_parameters.map(|Json(x)| x).unwrap_or_default(),
+            raw_parameters: value.raw_parameters.map_or_default(|Json(x)| x),
         })
     }
 }
@@ -196,11 +196,10 @@ impl OAuth2AuthorizationGrantRepository for PgOAuth2AuthorizationGrantRepository
             grant.scope = %scope,
             %client.id,
         ),
-        err,
     )]
     async fn add(
         &mut self,
-        rng: &mut (dyn RngCore + Send),
+        rng: &mut (dyn Rng + Send),
         clock: &dyn Clock,
         client: &Client,
         redirect_uri: Url,
@@ -297,7 +296,6 @@ impl OAuth2AuthorizationGrantRepository for PgOAuth2AuthorizationGrantRepository
             db.query.text,
             grant.id = %id,
         ),
-        err,
     )]
     async fn lookup(&mut self, id: Ulid) -> Result<Option<AuthorizationGrant>, Self::Error> {
         let res = sqlx::query_as!(
@@ -346,7 +344,6 @@ impl OAuth2AuthorizationGrantRepository for PgOAuth2AuthorizationGrantRepository
         fields(
             db.query.text,
         ),
-        err,
     )]
     async fn find_by_code(
         &mut self,
@@ -401,7 +398,6 @@ impl OAuth2AuthorizationGrantRepository for PgOAuth2AuthorizationGrantRepository
             client.id = %grant.client_id,
             %browser_session.id,
         ),
-        err,
     )]
     async fn fulfill(
         &mut self,
@@ -443,7 +439,6 @@ impl OAuth2AuthorizationGrantRepository for PgOAuth2AuthorizationGrantRepository
             client.id = %grant.client_id,
             %session.id,
         ),
-        err,
     )]
     async fn exchange(
         &mut self,
@@ -485,7 +480,6 @@ impl OAuth2AuthorizationGrantRepository for PgOAuth2AuthorizationGrantRepository
             until = %until,
             limit = limit,
         ),
-        err,
     )]
     async fn cleanup(
         &mut self,
