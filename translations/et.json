@@ -10,6 +10,7 @@
     "start_over": "Alusta uuesti"
   },
   "app": {
+    "page_title": "%(page)s • %(service)s",
     "technical_description": "OpenID Connect teenuse tuvastusdokument: <a class=\"cpd-link\" data-kind=\"primary\" href=\"%(discovery_url)s\">%(discovery_url)s</a>"
   },
   "branding": {
@@ -169,6 +170,12 @@
     },
     "not_you": "Kas sina pole %(username)s?",
     "or_separator": "või",
+    "page_titles": {
+      "account_already_linked": "Kasutajakonto on juba seotud",
+      "allow_access": "Luba juurdepääs",
+      "link_device": "Seo seade",
+      "verify_identity": "Kinnita oma identiteet"
+    },
     "policy_violation": {
       "admin_scope_not_allowed": {
         "description": "See rakendus eeldab peakasutaja õiguste kasutamist. Jätkamaks logi sisse peakasutajana.",
