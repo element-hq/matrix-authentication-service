@@ -10,6 +10,7 @@
     "start_over": "Розпочати знову"
   },
   "app": {
+    "page_title": "%(page)s • %(service)s",
     "technical_description": "Документ виявлення OpenID Connect: \n<a class=\"cpd-link\" data-kind=\"primary\" href=\"%(discovery_url)s\">\n%(discovery_url)s\n</a>"
   },
   "branding": {
@@ -169,6 +170,12 @@
     },
     "not_you": "Не %(username)s?",
     "or_separator": "або",
+    "page_titles": {
+      "account_already_linked": "Обліковий запис уже пов'язано",
+      "allow_access": "Надати доступ",
+      "link_device": "Пов'язати пристрій",
+      "verify_identity": "Підтвердьте свою ідентичність"
+    },
     "policy_violation": {
       "admin_scope_not_allowed": {
         "description": "Цей застосунок вимагає прав адміністратора. Увійдіть за допомогою облікового запису адміністратора, щоб продовжити.",

@@ -158,12 +158,12 @@
       "client_title": "Kliendi teave"
     },
     "page_titles": {
-      "client": "App details",
-      "email_in_use": "Email address in use",
-      "not_found": "Page not found",
-      "reset_identity": "Reset identity",
-      "session": "Session details",
-      "sessions": "Sessions"
+      "client": "Rakenduse üksikasjad",
+      "email_in_use": "E-posti aadress on kasutusel",
+      "not_found": "Lehte ei leidu",
+      "reset_identity": "Lähtesta identiteet",
+      "session": "Sessiooni üksikasjad",
+      "sessions": "Sessioonid"
     },
     "pagination_controls": {
       "total": "Kokku: {{totalCount}}"
