@@ -159,12 +159,12 @@
       "client_title": "Інформація про клієнт"
     },
     "page_titles": {
-      "client": "App details",
-      "email_in_use": "Email address in use",
-      "not_found": "Page not found",
-      "reset_identity": "Reset identity",
-      "session": "Session details",
-      "sessions": "Sessions"
+      "client": "Подробиці про застосунок",
+      "email_in_use": "Ця адреса електронної пошти вже використовується",
+      "not_found": "Сторінку не знайдено",
+      "reset_identity": "Скинути ідентичність",
+      "session": "Подробиці про сеанс",
+      "sessions": "Сеанси"
     },
     "pagination_controls": {
       "total": "Всього:{{totalCount}}"
