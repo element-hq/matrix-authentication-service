@@ -323,6 +323,7 @@ impl OidcProvider {
         };
 
         Some(mas_config::UpstreamOAuth2Provider {
+            enforce_scope: false,
             enabled: true,
             id,
             synapse_idp_id: self.idp_id,

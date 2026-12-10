@@ -105,6 +105,7 @@ mod tests {
             authorization_endpoint_override: None,
             token_endpoint_override: None,
             userinfo_endpoint_override: None,
+            enforce_scope: false,
             fetch_userinfo: true,
             userinfo_signed_response_alg: None,
             client_id: "google-client-id".to_owned(),

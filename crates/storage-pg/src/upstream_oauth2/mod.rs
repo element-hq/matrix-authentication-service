@@ -41,6 +41,70 @@ mod tests {
     use crate::PgRepository;
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn test_provider_enforce_scope(pool: PgPool) {
+        let mut rng = rand_chacha::ChaChaRng::seed_from_u64(42);
+        let clock = MockClock::default();
+        let mut repo = PgRepository::from_pool(&pool).await.unwrap();
+        let params = |enforce_scope| UpstreamOAuthProviderParams {
+            issuer: Some("https://example.com/".to_owned()),
+            human_name: None,
+            brand_name: None,
+            scope: Scope::from_iter([OPENID]),
+            token_endpoint_auth_method: UpstreamOAuthProviderTokenAuthMethod::None,
+            id_token_signed_response_alg: JsonWebSignatureAlg::Rs256,
+            enforce_scope,
+            fetch_userinfo: false,
+            userinfo_signed_response_alg: None,
+            token_endpoint_signing_alg: None,
+            client_id: "client-id".to_owned(),
+            encrypted_client_secret: None,
+            claims_imports: UpstreamOAuthProviderClaimsImports::default(),
+            token_endpoint_override: None,
+            authorization_endpoint_override: None,
+            userinfo_endpoint_override: None,
+            jwks_uri_override: None,
+            discovery_mode: mas_data_model::UpstreamOAuthProviderDiscoveryMode::Oidc,
+            pkce_mode: mas_data_model::UpstreamOAuthProviderPkceMode::Auto,
+            response_mode: None,
+            additional_authorization_parameters: Vec::new(),
+            forward_login_hint: false,
+            ui_order: 0,
+            on_backchannel_logout: UpstreamOAuthProviderOnBackchannelLogout::DoNothing,
+            registration_token_required: false,
+        };
+        let provider = repo
+            .upstream_oauth_provider()
+            .add(&mut rng, &clock, params(true))
+            .await
+            .unwrap();
+        assert!(provider.enforce_scope);
+
+        for enforce_scope in [true, false, true] {
+            let updated = repo
+                .upstream_oauth_provider()
+                .upsert(&clock, provider.id, params(enforce_scope))
+                .await
+                .unwrap();
+            assert_eq!(updated.enforce_scope, enforce_scope);
+            let fetched = repo
+                .upstream_oauth_provider()
+                .lookup(provider.id)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(fetched.enforce_scope, enforce_scope);
+            let all = repo.upstream_oauth_provider().all_enabled().await.unwrap();
+            assert_eq!(all[0].enforce_scope, enforce_scope);
+            let page = repo
+                .upstream_oauth_provider()
+                .list(UpstreamOAuthProviderFilter::new(), Pagination::first(10))
+                .await
+                .unwrap();
+            assert_eq!(page.edges[0].node.enforce_scope, enforce_scope);
+        }
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn test_repository(pool: PgPool) {
         let mut rng = rand_chacha::ChaChaRng::seed_from_u64(42);
         let clock = MockClock::default();
@@ -63,6 +127,7 @@ mod tests {
                     scope: Scope::from_iter([OPENID]),
                     token_endpoint_auth_method: UpstreamOAuthProviderTokenAuthMethod::None,
                     id_token_signed_response_alg: JsonWebSignatureAlg::Rs256,
+                    enforce_scope: false,
                     fetch_userinfo: false,
                     userinfo_signed_response_alg: None,
                     token_endpoint_signing_alg: None,
@@ -383,6 +448,7 @@ mod tests {
                         brand_name: None,
                         scope: scope.clone(),
                         token_endpoint_auth_method: UpstreamOAuthProviderTokenAuthMethod::None,
+                        enforce_scope: false,
                         fetch_userinfo: false,
                         userinfo_signed_response_alg: None,
                         token_endpoint_signing_alg: None,
@@ -523,6 +589,7 @@ mod tests {
                     scope,
                     token_endpoint_auth_method: UpstreamOAuthProviderTokenAuthMethod::None,
                     id_token_signed_response_alg: JsonWebSignatureAlg::Rs256,
+                    enforce_scope: false,
                     fetch_userinfo: false,
                     userinfo_signed_response_alg: None,
                     token_endpoint_signing_alg: None,
