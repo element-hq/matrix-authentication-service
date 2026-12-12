@@ -122,7 +122,8 @@ impl Default for AccountConfig {
 impl AccountConfig {
     /// Returns true if the configuration is the default one
     pub(crate) fn is_default(&self) -> bool {
-        is_default_false(&self.password_registration_enabled)
+        self.reauthentication_provider.is_none()
+            && is_default_false(&self.password_registration_enabled)
             && is_default_true(&self.email_change_allowed)
             && is_default_true(&self.displayname_change_allowed)
             && is_default_true(&self.password_change_allowed)
@@ -136,4 +137,19 @@ impl AccountConfig {
 
 impl ConfigurationSection for AccountConfig {
     const PATH: Option<&'static str> = Some("account");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AccountConfig;
+
+    #[test]
+    fn reauthentication_alone_requires_serializing_account() {
+        let config = AccountConfig {
+            reauthentication_provider: Some(ulid::Ulid::nil()),
+            ..AccountConfig::default()
+        };
+        assert!(AccountConfig::default().is_default());
+        assert!(!config.is_default());
+    }
 }
