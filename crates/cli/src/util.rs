@@ -233,6 +233,7 @@ pub fn site_config_from_config(
     }
 
     Ok(SiteConfig {
+        reauthentication_provider: account_config.reauthentication_provider,
         access_token_ttl: experimental_config.access_token_ttl,
         compat_token_ttl: experimental_config.compat_token_ttl,
         server_name: matrix_config.homeserver.clone(),

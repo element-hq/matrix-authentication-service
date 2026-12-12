@@ -31,6 +31,12 @@ const fn is_default_false(value: &bool) -> bool {
 #[expect(clippy::struct_excessive_bools)]
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 pub struct AccountConfig {
+    /// Require a new sign-in through this upstream provider for each OAuth
+    /// authorization or compatibility SSO login. Unset by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<String>")]
+    pub reauthentication_provider: Option<ulid::Ulid>,
+
     /// Whether users are allowed to change their email addresses. Defaults to
     /// `true`.
     #[serde(default = "default_true", skip_serializing_if = "is_default_true")]
@@ -98,6 +104,7 @@ pub struct AccountConfig {
 impl Default for AccountConfig {
     fn default() -> Self {
         Self {
+            reauthentication_provider: None,
             email_change_allowed: default_true(),
             displayname_change_allowed: default_true(),
             password_registration_enabled: default_false(),

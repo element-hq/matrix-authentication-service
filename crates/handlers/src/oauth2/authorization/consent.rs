@@ -89,6 +89,7 @@ pub(crate) async fn get(
     mut rng: BoxRng,
     clock: BoxClock,
     PreferredLanguage(locale): PreferredLanguage,
+    State(site_config): State<mas_data_model::SiteConfig>,
     State(templates): State<Templates>,
     State(url_builder): State<UrlBuilder>,
     State(homeserver): State<Arc<dyn HomeserverConnection>>,
@@ -140,6 +141,23 @@ pub(crate) async fn get(
         let login = mas_router::Login::and_continue_grant(grant_id);
         return Ok((cookie_jar, url_builder.redirect(&login)).into_response());
     };
+
+    if let Some(provider) = site_config.reauthentication_provider {
+        let action = PostAuthAction::continue_grant(grant_id);
+        if !crate::upstream_oauth2::reauthentication::verified(
+            &cookie_jar,
+            &mut repo,
+            &session,
+            provider,
+            &action,
+            clock.now(),
+        )
+        .await?
+        {
+            let next = mas_router::UpstreamOAuth2Authorize::new(provider).and_then(action);
+            return Ok((cookie_jar, url_builder.redirect(&next)).into_response());
+        }
+    }
 
     activity_tracker
         .record_browser_session(&clock, &session)
@@ -225,6 +243,7 @@ pub(crate) async fn post(
     mut rng: BoxRng,
     clock: BoxClock,
     PreferredLanguage(locale): PreferredLanguage,
+    State(site_config): State<mas_data_model::SiteConfig>,
     State(templates): State<Templates>,
     State(key_store): State<Keystore>,
     mut policy: Policy,
@@ -273,6 +292,22 @@ pub(crate) async fn post(
         let login = mas_router::Login::and_then(next);
         return Ok((cookie_jar, url_builder.redirect(&login)).into_response());
     };
+
+    if let Some(provider) = site_config.reauthentication_provider {
+        let action = PostAuthAction::continue_grant(grant_id);
+        if !crate::upstream_oauth2::reauthentication::verified(
+            &cookie_jar,
+            &mut repo,
+            &browser_session,
+            provider,
+            &action,
+            clock.now(),
+        )
+        .await?
+        {
+            return Ok(StatusCode::FORBIDDEN.into_response());
+        }
+    }
 
     activity_tracker
         .record_browser_session(&clock, &browser_session)
