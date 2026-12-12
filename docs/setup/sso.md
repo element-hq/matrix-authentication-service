@@ -121,6 +121,28 @@ A fresh browser, or one with an active session (such as during account linking),
 > ⚠️ Providers differ in which `prompt` values they support. Keycloak, for instance, only honours `prompt=login`, not `prompt=select_account`. Check your provider's documentation.
 
 
+### Require a new upstream sign-in for each client login
+
+On shared computers a browser may retain its MAS session after a client signs
+out. To require a new transaction with a designated provider before approving
+each OAuth authorization or compatibility SSO login, set the provider ID:
+
+```yaml
+account:
+  reauthentication_provider: "01HFRQFT5QFMJFGF01P7JAV2ME"
+```
+
+Use this with a single enabled OIDC provider that enforces reauthentication.
+MAS sends `prompt=login` for these requests, overriding any configured prompt.
+The provider decides how to authenticate the user. Verify its behavior before
+relying on this setting. An unavailable provider blocks new approvals.
+
+The browser must finish the transaction and approve the request within ten
+minutes. Starting a second sign-in in the same browser supersedes the first.
+If approval fails, restart the login. This setting does not end browser or
+client sessions, affect refresh tokens, or cover device codes or direct
+password login. Leave it unset to keep the default behavior.
+
 ## Allow linking existing user accounts
 
 The authentication service supports linking external provider identities to existing local user accounts if the `localpart` matches.

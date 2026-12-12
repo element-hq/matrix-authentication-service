@@ -353,6 +353,58 @@ mod test {
 
     const PROVIDER_ID: &str = "01HFRQFT5QFMJFGF01P7JAV2ME";
 
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_consent_reauthentication(pool: PgPool) {
+        use mas_axum_utils::{SessionInfoExt, csrf::CsrfExt};
+
+        use crate::test_utils::{CookieHelper, test_site_config};
+
+        let provider = Ulid::from_string(PROVIDER_ID).unwrap();
+        let mut config = test_site_config();
+        config.reauthentication_provider = Some(provider);
+        let state = TestState::from_pool_with_site_config(pool, config)
+            .await
+            .unwrap();
+        let client_id = client(&state).await;
+        let mut rng = state.rng();
+        let mut repo = state.repository().await.unwrap();
+        let user = repo
+            .user()
+            .add(&mut rng, &state.clock, "alice".to_owned())
+            .await
+            .unwrap();
+        let session = repo
+            .browser_session()
+            .add(&mut rng, &state.clock, &user, None)
+            .await
+            .unwrap();
+        repo.save().await.unwrap();
+        let cookies = CookieHelper::new();
+        let (csrf, jar) = state
+            .cookie_jar()
+            .set_session(&session)
+            .csrf_token(&state.clock, &mut rng);
+        cookies.import(jar);
+        let response = state
+            .request(cookies.with_cookies(Request::get(authorize_url(&client_id, "")).empty()))
+            .await;
+        response.assert_status(StatusCode::SEE_OTHER);
+        let consent = location(&response);
+        let redirect = state
+            .request(cookies.with_cookies(Request::get(consent).empty()))
+            .await;
+        redirect.assert_status(StatusCode::SEE_OTHER);
+        let grant = grant_from_redirect(&state, location(&redirect)).await;
+        let expected = mas_router::UpstreamOAuth2Authorize::new(provider)
+            .and_then(mas_router::PostAuthAction::continue_grant(grant.id));
+        assert_eq!(location(&redirect), expected.path_and_query());
+        let submit = Request::post(consent).form(serde_json::json!({"csrf":csrf.form_value()}));
+        state
+            .request(cookies.with_cookies(submit))
+            .await
+            .assert_status(StatusCode::FORBIDDEN);
+    }
+
     /// Register a client which can do the authorization code flow, and return
     /// its client id.
     async fn client(state: &TestState) -> String {

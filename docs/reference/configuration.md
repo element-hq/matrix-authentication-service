@@ -358,6 +358,11 @@ Configuration related to account management
 
 ```yaml
 account:
+  # Require a fresh upstream OIDC transaction before approving an OAuth
+  # authorization or a compatibility SSO login. Set this to the ID of an
+  # enabled upstream provider. Defaults to unset.
+  #reauthentication_provider: "01HFRQFT5QFMJFGF01P7JAV2ME"
+
   # Whether users are allowed to change their email addresses.
   #
   # Defaults to `true`.

@@ -92,6 +92,7 @@ pub(crate) async fn start_authorization(
     provider: &UpstreamOAuthProvider,
     post_auth_action: Option<PostAuthAction>,
     username: Option<String>,
+    reauthentication_provider: Option<Ulid>,
 ) -> Result<(CookieJar, Url), StartAuthorizationError> {
     // Load the session info from the cookie jar. We use this to know whether
     // the browser recently signed out, which we expose to the
@@ -193,6 +194,14 @@ pub(crate) async fn start_authorization(
         )
         .await?;
 
+    let cookie_jar = super::reauthentication::bind(
+        cookie_jar,
+        reauthentication_provider,
+        &session,
+        post_auth_action.as_ref(),
+        &mut url,
+    );
+
     let cookie_jar = UpstreamSessionsCookie::load(&cookie_jar)
         .add(
             session.id,
@@ -214,6 +223,7 @@ pub(crate) async fn start_authorization(
 pub(crate) async fn get(
     mut rng: BoxRng,
     clock: BoxClock,
+    State(site_config): State<mas_data_model::SiteConfig>,
     State(metadata_cache): State<MetadataCache>,
     mut repo: BoxRepository,
     State(url_builder): State<UrlBuilder>,
@@ -240,6 +250,7 @@ pub(crate) async fn get(
         &provider,
         query.post_auth_action,
         None,
+        site_config.reauthentication_provider,
     )
     .await?;
 
@@ -499,6 +510,138 @@ mod tests {
             .to_str()
             .unwrap()
             .to_owned()
+    }
+
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_compat_reauthentication(pool: PgPool) {
+        use mas_axum_utils::{SessionInfoExt, csrf::CsrfExt};
+
+        use super::UpstreamSessionsCookie;
+
+        let mut state = TestState::from_pool(pool).await.unwrap();
+        let provider_id = provider_with_logout_prompt(&state).await;
+        state.site_config.reauthentication_provider = Some(provider_id);
+        let state = state.restart().await;
+        let mut rng = state.rng();
+        let mut repo = state.repository().await.unwrap();
+        let user = repo
+            .user()
+            .add(&mut rng, &state.clock, "alice".to_owned())
+            .await
+            .unwrap();
+        let session = repo
+            .browser_session()
+            .add(&mut rng, &state.clock, &user, None)
+            .await
+            .unwrap();
+        repo.save().await.unwrap();
+        let cookies = CookieHelper::new();
+        let (csrf, jar) = state
+            .cookie_jar()
+            .set_session(&session)
+            .csrf_token(&state.clock, &mut rng);
+        cookies.import(jar);
+
+        let start = "/_matrix/client/v3/login/sso/redirect?redirectUrl=https://example.com/";
+        let response = state
+            .request(cookies.with_cookies(Request::get(start).empty()))
+            .await;
+        response.assert_status(StatusCode::SEE_OTHER);
+        let approval = location(&response);
+        let request = || cookies.with_cookies(Request::get(approval.as_str()).empty());
+        let submit = || {
+            cookies.with_cookies(
+                Request::post(approval.as_str())
+                    .form(serde_json::json!({"csrf":csrf.form_value()})),
+            )
+        };
+        state
+            .request(submit())
+            .await
+            .assert_status(StatusCode::FORBIDDEN);
+        let response = state.request(request()).await;
+        response.assert_status(StatusCode::SEE_OTHER);
+        let response = state
+            .request(cookies.with_cookies(Request::get(location(&response)).empty()))
+            .await;
+        response.assert_status(StatusCode::TEMPORARY_REDIRECT);
+        cookies.save_cookies(&response);
+        let url = url::Url::parse(&location(&response)).unwrap();
+        let params: BTreeMap<_, _> = url.query_pairs().into_owned().collect();
+        assert_eq!(params["prompt"], "login");
+        // Starting the transaction alone cannot authorize a session.
+        state
+            .request(submit())
+            .await
+            .assert_status(StatusCode::FORBIDDEN);
+
+        // Simulate the validated provider callback, then use the real link handler.
+        let jar = state
+            .cookie_manager
+            .cookie_jar_from_headers(request().headers());
+        let pending = UpstreamSessionsCookie::load(&jar);
+        let (id, _) = pending.find_session(provider_id, &params["state"]).unwrap();
+        let mut repo = state.repository().await.unwrap();
+        let provider = repo
+            .upstream_oauth_provider()
+            .lookup(provider_id)
+            .await
+            .unwrap()
+            .unwrap();
+        let upstream = repo
+            .upstream_oauth_session()
+            .lookup(id)
+            .await
+            .unwrap()
+            .unwrap();
+        let link = repo
+            .upstream_oauth_link()
+            .add(
+                &mut rng,
+                &state.clock,
+                &provider,
+                "subject".to_owned(),
+                None,
+            )
+            .await
+            .unwrap();
+        repo.upstream_oauth_link()
+            .associate_to_user(&link, &user)
+            .await
+            .unwrap();
+        repo.upstream_oauth_session()
+            .complete_with_link(&state.clock, upstream, &link, None, None, None, None)
+            .await
+            .unwrap();
+        repo.save().await.unwrap();
+        cookies.import(
+            pending
+                .add_link_to_session(id, link.id)
+                .unwrap()
+                .save(jar, &state.clock),
+        );
+        let path = mas_router::UpstreamOAuth2Link::new(link.id)
+            .path()
+            .into_owned();
+        let response = state
+            .request(cookies.with_cookies(Request::get(path).empty()))
+            .await;
+        response.assert_status(StatusCode::SEE_OTHER);
+        cookies.save_cookies(&response);
+        state.request(request()).await.assert_status(StatusCode::OK);
+
+        let second = state
+            .request(cookies.with_cookies(Request::get(start).empty()))
+            .await;
+        state
+            .request(cookies.with_cookies(Request::get(location(&second)).empty()))
+            .await
+            .assert_status(StatusCode::SEE_OTHER);
+        state.clock.advance(Duration::minutes(10));
+        state
+            .request(submit())
+            .await
+            .assert_status(StatusCode::FORBIDDEN);
     }
 
     /// End-to-end: after signing out, the upstream authorize redirect should

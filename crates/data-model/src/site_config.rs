@@ -53,6 +53,9 @@ pub struct SessionLimitConfig {
 #[expect(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone)]
 pub struct SiteConfig {
+    /// Upstream provider required for new interactive client logins.
+    pub reauthentication_provider: Option<ulid::Ulid>,
+
     /// Time-to-live of access tokens.
     pub access_token_ttl: Duration,
 
