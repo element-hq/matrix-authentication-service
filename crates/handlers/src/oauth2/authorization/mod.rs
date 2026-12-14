@@ -341,12 +341,16 @@ pub(crate) async fn get(
 
 #[cfg(test)]
 mod test {
-    use hyper::{Request, StatusCode, header::LOCATION};
+    use hyper::{
+        Request, StatusCode,
+        header::{CONTENT_SECURITY_POLICY, LOCATION},
+    };
     use mas_axum_utils::SessionInfoExt as _;
-    use mas_data_model::{AuthorizationGrant, SiteConfig};
+    use mas_data_model::{AuthorizationGrant, Device, SiteConfig, User};
     use mas_router::{LoginMethodHint, Route, SimpleRoute};
     use mas_storage::{
         RepositoryAccess,
+        compat::CompatSessionRepository,
         oauth2::OAuth2AuthorizationGrantRepository,
         user::{BrowserSessionRepository, UserRepository},
     };
@@ -448,31 +452,9 @@ mod test {
     /// Render the consent page of the client registered by `client`.
     async fn consent_page(state: &TestState) -> hyper::Response<String> {
         let client_id = client(state).await;
+        let (cookies, _user) = logged_in(state).await;
 
-        let mut rng = state.rng();
-        let mut repo = state.repository().await.unwrap();
-        let user = repo
-            .user()
-            .add(&mut rng, &state.clock, "alice".to_owned())
-            .await
-            .unwrap();
-        let browser_session = repo
-            .browser_session()
-            .add(&mut rng, &state.clock, &user, None)
-            .await
-            .unwrap();
-        repo.save().await.unwrap();
-
-        let cookies = CookieHelper::new();
-        cookies.import(state.cookie_jar().set_session(&browser_session));
-
-        let request = cookies.with_cookies(Request::get(authorize_url(&client_id, "")).empty());
-        let response = state.request(request).await;
-        response.assert_status(StatusCode::SEE_OTHER);
-        let location = location(&response).to_owned();
-
-        let request = cookies.with_cookies(Request::get(location).empty());
-        let response = state.request(request).await;
+        let response = follow(state, &cookies, &authorize_url(&client_id, "")).await;
         response.assert_status(StatusCode::OK);
         response
     }
@@ -505,5 +487,195 @@ mod test {
 
         let response = consent_page(&state).await;
         assert!(!response.body().contains("logo.png"), "{}", response.body());
+    }
+
+    /// Register a client redirecting to another origin than ours, and return
+    /// the start of an authorization request for it.
+    async fn other_origin_client(state: &TestState) -> String {
+        let request =
+            Request::post(mas_router::OAuth2RegistrationEndpoint::PATH).json(serde_json::json!({
+                "client_uri": "https://client.example.org:8443/",
+                "redirect_uris": ["https://client.example.org:8443/callback"],
+                "token_endpoint_auth_method": "none",
+                "response_types": ["code"],
+                "grant_types": ["authorization_code"],
+            }));
+        let response = state.request(request).await;
+        response.assert_status(StatusCode::CREATED);
+        let client_id = response.json::<ClientRegistrationResponse>().client_id;
+
+        format!(
+            "/authorize?response_type=code&client_id={client_id}\
+             &redirect_uri=https%3A%2F%2Fclient.example.org%3A8443%2Fcallback&scope=openid&state=state"
+        )
+    }
+
+    async fn logged_in(state: &TestState) -> (CookieHelper, User) {
+        let mut rng = state.rng();
+        let mut repo = state.repository().await.unwrap();
+        let user = repo
+            .user()
+            .add(&mut rng, &state.clock, "alice".to_owned())
+            .await
+            .unwrap();
+        let browser_session = repo
+            .browser_session()
+            .add(&mut rng, &state.clock, &user, None)
+            .await
+            .unwrap();
+        repo.save().await.unwrap();
+
+        let cookies = CookieHelper::new();
+        cookies.import(state.cookie_jar().set_session(&browser_session));
+        (cookies, user)
+    }
+
+    /// Follow the redirect of an authorization request, returning the page it
+    /// leads to
+    async fn follow(
+        state: &TestState,
+        cookies: &CookieHelper,
+        url: &str,
+    ) -> hyper::Response<String> {
+        let response = state
+            .request(cookies.with_cookies(Request::get(url).empty()))
+            .await;
+        response.assert_status(StatusCode::SEE_OTHER);
+        let location = location(&response).to_owned();
+        let response = state
+            .request(cookies.with_cookies(Request::get(location).empty()))
+            .await;
+        cookies.save_cookies(&response);
+        response
+    }
+
+    fn csp(response: &hyper::Response<String>) -> &str {
+        response.headers()[CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap()
+    }
+
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_form_action_consent_page(pool: PgPool) {
+        setup();
+        let state = TestState::from_pool(pool).await.unwrap();
+        let authorize = other_origin_client(&state).await;
+        let (cookies, _user) = logged_in(&state).await;
+
+        let response = follow(&state, &cookies, &authorize).await;
+        response.assert_status(StatusCode::OK);
+        insta::assert_snapshot!(
+            csp(&response),
+            @"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; worker-src 'none'; form-action 'self' https://client.example.org:8443; frame-ancestors 'none'; base-uri 'none'"
+        );
+    }
+
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_form_action_policy_violation_page(pool: PgPool) {
+        setup();
+        let state = TestState::from_pool_with_site_config_and_policy_data(
+            pool,
+            test_site_config(),
+            serde_json::json!({ "session_limit": { "soft_limit": 0, "hard_limit": 0 } }),
+        )
+        .await
+        .unwrap();
+        let authorize = other_origin_client(&state).await;
+        let (cookies, _user) = logged_in(&state).await;
+
+        let response = follow(
+            &state,
+            &cookies,
+            &format!("{authorize}&response_mode=form_post"),
+        )
+        .await;
+        response.assert_status(StatusCode::OK);
+        assert!(
+            response.body().contains("Device limit reached"),
+            "body: {}",
+            response.body()
+        );
+        insta::assert_snapshot!(
+            csp(&response),
+            @"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; worker-src 'none'; form-action 'self' https://client.example.org:8443; frame-ancestors 'none'; base-uri 'none'"
+        );
+    }
+
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_form_action_form_post_page(pool: PgPool) {
+        setup();
+        let state = TestState::from_pool(pool).await.unwrap();
+        let authorize = other_origin_client(&state).await;
+
+        let request = Request::get(format!("{authorize}&response_mode=form_post&prompt=none"));
+        let response = state.request(request.empty()).await;
+        response.assert_status(StatusCode::OK);
+        assert!(
+            response
+                .body()
+                .contains("action=\"https:&#x2f;&#x2f;client.example.org:8443&#x2f;callback\""),
+            "body: {}",
+            response.body()
+        );
+        insta::assert_snapshot!(
+            csp(&response),
+            @"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; worker-src 'none'; form-action 'self' https://client.example.org:8443; frame-ancestors 'none'; base-uri 'none'"
+        );
+    }
+
+    /// The consent form re-evaluates the policy, and renders the violation
+    /// when the user went over the session limit in the meantime
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_form_action_policy_violation_after_consent(pool: PgPool) {
+        setup();
+        let state = TestState::from_pool_with_site_config_and_policy_data(
+            pool,
+            test_site_config(),
+            serde_json::json!({ "session_limit": { "soft_limit": 1, "hard_limit": 1 } }),
+        )
+        .await
+        .unwrap();
+        let authorize = other_origin_client(&state).await;
+        let (cookies, user) = logged_in(&state).await;
+
+        let response = state
+            .request(cookies.with_cookies(Request::get(&authorize).empty()))
+            .await;
+        response.assert_status(StatusCode::SEE_OTHER);
+        let consent = location(&response).to_owned();
+        let response = state
+            .request(cookies.with_cookies(Request::get(&consent).empty()))
+            .await;
+        cookies.save_cookies(&response);
+        response.assert_status(StatusCode::OK);
+        let csrf_token = response
+            .body()
+            .split("name=\"csrf\" value=\"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .expect("the consent page should have a CSRF token")
+            .to_owned();
+
+        let mut rng = state.rng();
+        let device = Device::generate(&mut rng);
+        let mut repo = state.repository().await.unwrap();
+        repo.compat_session()
+            .add(&mut rng, &state.clock, &user, device, None, false, None)
+            .await
+            .unwrap();
+        repo.save().await.unwrap();
+
+        let request = Request::post(&consent).form(serde_json::json!({ "csrf": csrf_token }));
+        let response = state.request(cookies.with_cookies(request)).await;
+        response.assert_status(StatusCode::OK);
+        assert!(
+            response.body().contains("Device limit reached"),
+            "body: {}",
+            response.body()
+        );
+        insta::assert_snapshot!(
+            csp(&response),
+            @"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; worker-src 'none'; form-action 'self' https://client.example.org:8443; frame-ancestors 'none'; base-uri 'none'"
+        );
     }
 }
