@@ -179,6 +179,17 @@ export default defineConfig((env) => ({
     "process.env.NODE_ENV": JSON.stringify(env.mode),
   },
 
+  resolve: {
+    alias: [
+      // A stub that injects no <style> element, unlike the package. Vitest
+      // does not apply it to dependencies, so tests run the original package.
+      {
+        find: /^react-remove-scroll-bar(\/constants)?$/,
+        replacement: resolve(__dirname, "src/utils/removeScrollBar.ts"),
+      },
+    ],
+  },
+
   build: {
     manifest: "manifest.json",
     assetsDir: "",
