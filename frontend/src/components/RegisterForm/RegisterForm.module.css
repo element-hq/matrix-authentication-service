@@ -5,7 +5,14 @@
  */
 
 /* compound-web sizes link buttons to their content; the extra specificity
- * overrides it so the link stretches like the buttons above it */
-a.login-link[href] {
+ * overrides it so links stretch like buttons */
+a.link-button[href] {
   inline-size: initial;
+}
+
+/* The layout of compound-web's `Form.Root` */
+.providers-only {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cpd-space-5x);
 }

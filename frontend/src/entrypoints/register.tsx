@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import * as v from "valibot";
 import {
   PasswordRegisterForm,
-  ProvidersOnlyForm,
+  ProvidersOnly,
 } from "../components/RegisterForm";
 import { setGraphqlEndpoint } from "../graphql";
 import { mountIsland } from "../utils/mountIsland";
@@ -96,11 +96,7 @@ const RegisterPage: React.FC<{ data: Data }> = ({ data }) =>
       loginLink={data.loginLink}
     />
   ) : (
-    <ProvidersOnlyForm
-      csrfToken={data.csrfToken}
-      providers={data.providers}
-      loginLink={data.loginLink}
-    />
+    <ProvidersOnly providers={data.providers} loginLink={data.loginLink} />
   );
 
 void mountIsland({

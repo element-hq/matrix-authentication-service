@@ -31,7 +31,7 @@ use mas_data_model::{
 use mas_i18n::DataLocale;
 use mas_iana::jose::JsonWebSignatureAlg;
 use mas_policy::{Violation, ViolationVariant};
-use mas_router::{Account, GraphQL, Login, PostAuthAction, UrlBuilder};
+use mas_router::{Account, GraphQL, Login, PostAuthAction, UpstreamOAuth2Authorize, UrlBuilder};
 use oauth2_types::{
     requests::ResponseMode,
     scope::{OPENID, Scope},
@@ -672,12 +672,16 @@ impl FormField for RegisterFormField {
 struct RegisterPageProvider {
     name: String,
     brand: Option<String>,
-    /// Submitted back as the `provider` field of the registration form
-    id: String,
+    /// Where its link starts the upstream authorization flow
+    href: String,
 }
 
 impl RegisterPageProvider {
-    fn new(provider: UpstreamOAuthProvider) -> Self {
+    fn new(
+        url_builder: &UrlBuilder,
+        provider: UpstreamOAuthProvider,
+        post_auth_action: Option<&PostAuthAction>,
+    ) -> Self {
         let name = provider
             .human_name
             .or_else(|| {
@@ -689,10 +693,15 @@ impl RegisterPageProvider {
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| provider.id.to_string());
 
+        let mut authorize = UpstreamOAuth2Authorize::new(provider.id);
+        if let Some(action) = post_auth_action {
+            authorize = authorize.and_then(action.clone());
+        }
+
         Self {
             name,
             brand: provider.brand_name,
-            id: provider.id.to_string(),
+            href: url_builder.relative_url_for(&authorize),
         }
     }
 }
@@ -733,7 +742,7 @@ impl RegisterContext {
         Self {
             providers: providers
                 .into_iter()
-                .map(RegisterPageProvider::new)
+                .map(|provider| RegisterPageProvider::new(url_builder, provider, post_auth_action))
                 .collect(),
             login_link: url_builder.relative_url_for(&Login::from(post_auth_action.cloned())),
             form: FormState::default(),

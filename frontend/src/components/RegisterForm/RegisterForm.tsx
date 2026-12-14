@@ -24,29 +24,19 @@ import { providerLogo } from "../ProviderLogo";
 import { PasswordFields, UsernameField } from "./RegisterFields";
 import styles from "./RegisterForm.module.css";
 
-/**
- * Each provider is a submit button of the enclosing form, so that whatever was
- * typed in the username field travels with the request which starts the
- * upstream flow.
- */
-const ProviderButtons: React.FC<{ providers: Provider[] }> = ({
-  providers,
-}) => {
+const ProviderLinks: React.FC<{ providers: Provider[] }> = ({ providers }) => {
   const { t } = useTranslation();
   return (
     <>
       {providers.map((provider) => (
         <Button
-          key={provider.id}
-          type="submit"
-          name="provider"
-          value={provider.id}
-          // The username is advisory on this path: don't hold the user back
-          // over a field the upstream provider may well override
-          formNoValidate
+          key={provider.href}
+          as="a"
+          href={provider.href}
           kind="secondary"
           size="lg"
           Icon={providerLogo(provider.brand)}
+          className={styles.linkButton}
         >
           {t("frontend.register.continue_with_provider", {
             provider: provider.name,
@@ -65,7 +55,7 @@ const LoginLink: React.FC<{ href: string }> = ({ href }) => {
       kind="tertiary"
       size="lg"
       href={href}
-      className={styles.loginLink}
+      className={styles.linkButton}
     >
       {t("frontend.register.call_to_login")}
     </Button>
@@ -73,8 +63,8 @@ const LoginLink: React.FC<{ href: string }> = ({ href }) => {
 };
 
 /**
- * With upstream providers on offer, the username comes first, so that it can
- * travel with a provider button as well as lead on to the password form.
+ * With upstream providers on offer, the form starts with the username alone,
+ * next to the provider links, then leads on to the password form.
  */
 type Step = "username" | "password";
 
@@ -140,7 +130,8 @@ export const PasswordRegisterForm: React.FC<{
       }}
       onClearServerErrors={() => setFieldErrors({})}
       onKeyDown={(e) => {
-        // Enter would otherwise submit the form with the first provider button
+        // The username is this step's only field, so Enter in it would
+        // otherwise submit the form
         if (
           step === "username" &&
           e.key === "Enter" &&
@@ -152,17 +143,6 @@ export const PasswordRegisterForm: React.FC<{
         }
       }}
       onSubmit={(e) => {
-        // A provider button submits the form as-is: let the browser POST it,
-        // carrying the username along to the server, which starts the upstream
-        // flow from there
-        const { submitter } = e.nativeEvent as SubmitEvent;
-        if (
-          submitter instanceof HTMLButtonElement &&
-          submitter.name === "provider"
-        ) {
-          return;
-        }
-
         if (captchaRef.current === null) {
           e.preventDefault();
           setCaptchaError(t("frontend.register.captcha_loading"));
@@ -276,8 +256,6 @@ export const PasswordRegisterForm: React.FC<{
             </div>
           )}
 
-          {/* The form's first submit button, so that Enter in any of the fields
-          registers rather than picking a provider */}
           <Form.Submit>{t("action.continue")}</Form.Submit>
 
           {providers.length > 0 && (
@@ -302,7 +280,7 @@ export const PasswordRegisterForm: React.FC<{
           </Button>
 
           <OrSeparator>{t("frontend.register.or_separator")}</OrSeparator>
-          <ProviderButtons providers={providers} />
+          <ProviderLinks providers={providers} />
         </>
       )}
 
@@ -313,17 +291,14 @@ export const PasswordRegisterForm: React.FC<{
 
 /**
  * Without password registration there is nothing to fill in: the providers and
- * the sign-in link are the whole page. The form is still what carries the
- * provider buttons, so it stays, with nothing in it but the CSRF token.
+ * the sign-in link are the whole page.
  */
-export const ProvidersOnlyForm: React.FC<{
-  csrfToken: string;
+export const ProvidersOnly: React.FC<{
   providers: Provider[];
   loginLink: string;
-}> = ({ csrfToken, providers, loginLink }) => (
-  <Form.Root method="POST">
-    <input type="hidden" name="csrf" value={csrfToken} />
-    <ProviderButtons providers={providers} />
+}> = ({ providers, loginLink }) => (
+  <div className={styles.providersOnly}>
+    <ProviderLinks providers={providers} />
     <LoginLink href={loginLink} />
-  </Form.Root>
+  </div>
 );

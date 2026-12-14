@@ -501,6 +501,17 @@ mod tests {
             .to_owned()
     }
 
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_unknown_provider(pool: PgPool) {
+        setup();
+        let state = TestState::from_pool(pool).await.unwrap();
+
+        let unknown = Ulid::from_datetime_with_rng(state.clock.now(), &mut state.rng());
+        let path = mas_router::UpstreamOAuth2Authorize::new(unknown).path_and_query();
+        let response = state.request(Request::get(path.as_ref()).empty()).await;
+        response.assert_status(StatusCode::NOT_FOUND);
+    }
+
     /// End-to-end: after signing out, the upstream authorize redirect should
     /// carry `prompt=login`, while a browser that never signed out should not.
     #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
