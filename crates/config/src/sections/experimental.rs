@@ -1,3 +1,4 @@
+// Copyright 2025, 2026 Element Creations Ltd.
 // Copyright 2024, 2025 New Vector Ltd.
 // Copyright 2023, 2024 The Matrix.org Foundation C.I.C.
 //
@@ -94,6 +95,15 @@ pub struct ExperimentalConfig {
     /// Disabled by default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session_limit: Option<SessionLimitConfig>,
+
+    /// Experimental feature to stop showing the logos advertised by OAuth 2.0
+    /// clients: the consent pages show a generic icon and the account page
+    /// shows no logo. The `Content-Security-Policy` of the pages then no longer
+    /// allows images from any `https:` origin.
+    ///
+    /// Defaults to `false`.
+    #[serde(default = "default_false", skip_serializing_if = "std::ops::Not::not")]
+    pub hide_client_logos: bool,
 }
 
 impl Default for ExperimentalConfig {
@@ -104,6 +114,7 @@ impl Default for ExperimentalConfig {
             inactive_session_expiration: None,
             plan_management_iframe_uri: None,
             session_limit: None,
+            hide_client_logos: false,
         }
     }
 }
@@ -115,6 +126,7 @@ impl ExperimentalConfig {
             && self.inactive_session_expiration.is_none()
             && self.plan_management_iframe_uri.is_none()
             && self.session_limit.is_none()
+            && !self.hide_client_logos
     }
 }
 

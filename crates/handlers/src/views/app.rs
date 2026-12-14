@@ -126,6 +126,7 @@ mod test {
         header::{CONTENT_SECURITY_POLICY, LOCATION},
     };
     use mas_axum_utils::SessionInfoExt as _;
+    use mas_data_model::SiteConfig;
     use mas_router::{AccountAction, LoginMethodHint, Route};
     use mas_storage::{
         RepositoryAccess,
@@ -134,7 +135,8 @@ mod test {
     use sqlx::PgPool;
 
     use crate::test_utils::{
-        CookieHelper, RequestBuilderExt, ResponseExt, TestState, add_upstream_oauth_provider, setup,
+        CookieHelper, RequestBuilderExt, ResponseExt, TestState, add_upstream_oauth_provider,
+        setup, test_site_config,
     };
 
     /// Request the account page with the session of a new user.
@@ -172,6 +174,26 @@ mod test {
         insta::assert_snapshot!(
             response.headers()[CONTENT_SECURITY_POLICY].to_str().unwrap(),
             @"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+        );
+    }
+
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_content_security_policy_hide_client_logos(pool: PgPool) {
+        setup();
+        let state = TestState::from_pool_with_site_config(
+            pool,
+            SiteConfig {
+                hide_client_logos: true,
+                ..test_site_config()
+            },
+        )
+        .await
+        .unwrap();
+
+        let response = account_page(&state).await;
+        insta::assert_snapshot!(
+            response.headers()[CONTENT_SECURITY_POLICY].to_str().unwrap(),
+            @"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'"
         );
     }
 

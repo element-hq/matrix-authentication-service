@@ -354,7 +354,7 @@ pub fn build_router(
         router = Router::new().nest(&prefix, router);
     }
 
-    router = mas_handlers::finish_router(router);
+    router = mas_handlers::finish_router(router, &state);
 
     router
         .layer(axum::middleware::from_fn(log_response_middleware))

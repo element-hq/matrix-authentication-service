@@ -2949,6 +2949,10 @@
               "type": "null"
             }
           ]
+        },
+        "hide_client_logos": {
+          "description": "Experimental feature to stop showing the logos advertised by OAuth 2.0\nclients: the consent pages show a generic icon and the account page\nshows no logo. The `Content-Security-Policy` of the pages then no longer\nallows images from any `https:` origin.\n\nDefaults to `false`.",
+          "type": "boolean"
         }
       }
     },

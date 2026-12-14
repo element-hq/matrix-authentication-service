@@ -342,14 +342,21 @@ pub(crate) async fn get(
 #[cfg(test)]
 mod test {
     use hyper::{Request, StatusCode, header::LOCATION};
-    use mas_data_model::AuthorizationGrant;
+    use mas_axum_utils::SessionInfoExt as _;
+    use mas_data_model::{AuthorizationGrant, SiteConfig};
     use mas_router::{LoginMethodHint, Route, SimpleRoute};
-    use mas_storage::{RepositoryAccess, oauth2::OAuth2AuthorizationGrantRepository};
+    use mas_storage::{
+        RepositoryAccess,
+        oauth2::OAuth2AuthorizationGrantRepository,
+        user::{BrowserSessionRepository, UserRepository},
+    };
     use oauth2_types::registration::ClientRegistrationResponse;
     use sqlx::PgPool;
     use ulid::Ulid;
 
-    use crate::test_utils::{RequestBuilderExt, ResponseExt, TestState, setup};
+    use crate::test_utils::{
+        CookieHelper, RequestBuilderExt, ResponseExt, TestState, setup, test_site_config,
+    };
 
     const PROVIDER_ID: &str = "01HFRQFT5QFMJFGF01P7JAV2ME";
 
@@ -359,6 +366,7 @@ mod test {
         let request =
             Request::post(mas_router::OAuth2RegistrationEndpoint::PATH).json(serde_json::json!({
                 "client_uri": "https://example.com/",
+                "logo_uri": "https://example.com/logo.png",
                 "redirect_uris": ["https://example.com/callback"],
                 "token_endpoint_auth_method": "none",
                 "response_types": ["code"],
@@ -432,5 +440,70 @@ mod test {
                 ))
                 .path_and_query()
         );
+    }
+
+    /// The logo `client` advertises, as the templates escape it in a page.
+    const LOGO_IN_PAGE: &str = "https:&#x2f;&#x2f;example.com&#x2f;logo.png";
+
+    /// Render the consent page of the client registered by `client`.
+    async fn consent_page(state: &TestState) -> hyper::Response<String> {
+        let client_id = client(state).await;
+
+        let mut rng = state.rng();
+        let mut repo = state.repository().await.unwrap();
+        let user = repo
+            .user()
+            .add(&mut rng, &state.clock, "alice".to_owned())
+            .await
+            .unwrap();
+        let browser_session = repo
+            .browser_session()
+            .add(&mut rng, &state.clock, &user, None)
+            .await
+            .unwrap();
+        repo.save().await.unwrap();
+
+        let cookies = CookieHelper::new();
+        cookies.import(state.cookie_jar().set_session(&browser_session));
+
+        let request = cookies.with_cookies(Request::get(authorize_url(&client_id, "")).empty());
+        let response = state.request(request).await;
+        response.assert_status(StatusCode::SEE_OTHER);
+        let location = location(&response).to_owned();
+
+        let request = cookies.with_cookies(Request::get(location).empty());
+        let response = state.request(request).await;
+        response.assert_status(StatusCode::OK);
+        response
+    }
+
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_consent_client_logo(pool: PgPool) {
+        setup();
+        let state = TestState::from_pool(pool).await.unwrap();
+
+        let response = consent_page(&state).await;
+        assert!(
+            response.body().contains(LOGO_IN_PAGE),
+            "{}",
+            response.body()
+        );
+    }
+
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_consent_hide_client_logos(pool: PgPool) {
+        setup();
+        let state = TestState::from_pool_with_site_config(
+            pool,
+            SiteConfig {
+                hide_client_logos: true,
+                ..test_site_config()
+            },
+        )
+        .await
+        .unwrap();
+
+        let response = consent_page(&state).await;
+        assert!(!response.body().contains("logo.png"), "{}", response.body());
     }
 }

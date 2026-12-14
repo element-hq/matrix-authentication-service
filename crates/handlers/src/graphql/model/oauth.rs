@@ -1,3 +1,4 @@
+// Copyright 2025, 2026 Element Creations Ltd.
 // Copyright 2024, 2025 New Vector Ltd.
 // Copyright 2022-2024 The Matrix.org Foundation C.I.C.
 //
@@ -170,8 +171,13 @@ impl OAuth2Client {
         self.0.client_uri.as_ref()
     }
 
-    /// Logo URI advertised by the client.
-    pub async fn logo_uri(&self) -> Option<&Url> {
+    /// Logo URI advertised by the client. Always null if the server is
+    /// configured to hide client logos.
+    pub async fn logo_uri(&self, ctx: &Context<'_>) -> Option<&Url> {
+        if ctx.state().site_config().hide_client_logos {
+            return None;
+        }
+
         self.0.logo_uri.as_ref()
     }
 

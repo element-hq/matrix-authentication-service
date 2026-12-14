@@ -352,6 +352,77 @@ async fn test_oauth2_admin(pool: PgPool) {
     );
 }
 
+/// Query the `logoUri` of a client advertising a logo, through a
+/// `client_credentials` session of that client.
+async fn query_client_logo_uri(state: &TestState) -> serde_json::Value {
+    let request =
+        Request::post(mas_router::OAuth2RegistrationEndpoint::PATH).json(serde_json::json!({
+            "client_uri": "https://example.com/",
+            "logo_uri": "https://example.com/logo.png",
+            "token_endpoint_auth_method": "client_secret_post",
+            "grant_types": ["client_credentials"],
+        }));
+    let response = state.request(request).await;
+    response.assert_status(StatusCode::CREATED);
+    let response: ClientRegistrationResponse = response.json();
+
+    let request = Request::post(mas_router::OAuth2TokenEndpoint::PATH).form(serde_json::json!({
+        "grant_type": "client_credentials",
+        "client_id": response.client_id,
+        "client_secret": response.client_secret,
+        "scope": "urn:mas:graphql:*",
+    }));
+    let response = state.request(request).await;
+    response.assert_status(StatusCode::OK);
+    let AccessTokenResponse { access_token, .. } = response.json();
+
+    let request = Request::post("/graphql")
+        .bearer(&access_token)
+        .json(serde_json::json!({
+            "query": r"
+                query {
+                    viewerSession {
+                        ... on Oauth2Session {
+                            client { logoUri }
+                        }
+                    }
+                }
+            ",
+        }));
+    let response = state.request(request).await;
+    response.assert_status(StatusCode::OK);
+    let response: GraphQLResponse = response.json();
+    assert!(response.errors.is_empty(), "{:?}", response.errors);
+    response.data["viewerSession"]["client"]["logoUri"].clone()
+}
+
+#[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+async fn test_client_logo_uri(pool: PgPool) {
+    setup();
+    let state = TestState::from_pool(pool).await.unwrap();
+
+    assert_eq!(
+        query_client_logo_uri(&state).await,
+        serde_json::json!("https://example.com/logo.png")
+    );
+}
+
+#[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+async fn test_client_logo_uri_hidden(pool: PgPool) {
+    setup();
+    let state = TestState::from_pool_with_site_config(
+        pool,
+        SiteConfig {
+            hide_client_logos: true,
+            ..test_site_config()
+        },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(query_client_logo_uri(&state).await, serde_json::Value::Null);
+}
+
 /// Test that we can query the GraphQL endpoint with a token from a
 /// `client_credentials` grant.
 #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]

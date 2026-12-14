@@ -522,16 +522,19 @@ async fn fallback(
 
 /// Register the 404 fallback and the default security headers on a fully
 /// assembled router. Headers already set by an inner router or handler win.
-pub fn finish_router<S>(router: Router<S>) -> Router<S>
+pub fn finish_router<S>(router: Router<S>, state: &S) -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
     Templates: FromRef<S>,
+    SiteConfig: FromRef<S>,
     PreferredLanguage: FromRequestParts<S>,
 {
-    router.fallback(fallback).layer(csp::default_layer()).layer(
-        SetResponseHeaderLayer::if_not_present(
+    let csp_layer = csp::default_layer(&SiteConfig::from_ref(state));
+    router
+        .fallback(fallback)
+        .layer(csp_layer)
+        .layer(SetResponseHeaderLayer::if_not_present(
             X_CONTENT_TYPE_OPTIONS,
             http::HeaderValue::from_static("nosniff"),
-        ),
-    )
+        ))
 }

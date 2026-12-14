@@ -16,8 +16,8 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use url::Url;
 
 /// Sets the page policy on responses which have none.
-pub fn default_layer() -> SetResponseHeaderLayer<HeaderValue> {
-    SetResponseHeaderLayer::if_not_present(CONTENT_SECURITY_POLICY, page(&NO_SOURCES))
+pub fn default_layer(site_config: &SiteConfig) -> SetResponseHeaderLayer<HeaderValue> {
+    SetResponseHeaderLayer::if_not_present(CONTENT_SECURITY_POLICY, page(site_config, &NO_SOURCES))
 }
 
 /// Sources a page adds to the page policy.
@@ -84,7 +84,7 @@ pub fn register(site_config: &SiteConfig) -> HeaderValue {
         Some(CaptchaService::HCaptcha) => &HCAPTCHA,
     };
 
-    page(sources)
+    page(site_config, sources)
 }
 
 /// For the account SPA shell, which can frame the plan management page.
@@ -98,25 +98,33 @@ pub fn app(site_config: &SiteConfig, url_builder: &UrlBuilder) -> HeaderValue {
         .and_then(|url| host_source(&url));
     let plan = plan.as_deref();
 
-    page(&Sources {
-        script: &[],
-        style: &["'unsafe-inline'"],
-        connect: &[],
-        frame: plan.as_slice(),
-    })
+    page(
+        site_config,
+        &Sources {
+            script: &[],
+            style: &["'unsafe-inline'"],
+            connect: &[],
+            frame: plan.as_slice(),
+        },
+    )
 }
 
 /// The policy of every HTML page, with `sources` added.
 /// `img-src data:` is for the images inlined in the account page and Swagger
-/// UI bundles, `https:` for client logos. `worker-src` falls back to
-/// `script-src`, not to `default-src`.
-fn page(sources: &Sources<'_>) -> HeaderValue {
+/// UI bundles, `https:` for client logos unless they are hidden. `worker-src`
+/// falls back to `script-src`, not to `default-src`.
+fn page(site_config: &SiteConfig, sources: &Sources<'_>) -> HeaderValue {
+    let img_src = if site_config.hide_client_logos {
+        "'self' data:"
+    } else {
+        "'self' data: https:"
+    };
     let frame_src = Some(sources.frame)
         .filter(|frame| !frame.is_empty())
         .map_or_default(|frame| format!("; frame-src{}", extra(frame)));
 
     header(format!(
-        "default-src 'none'; script-src 'self'{script}; style-src 'self'{style}; img-src 'self' data: https:; font-src 'self'; connect-src 'self'{connect}{frame_src}; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+        "default-src 'none'; script-src 'self'{script}; style-src 'self'{style}; img-src {img_src}; font-src 'self'; connect-src 'self'{connect}{frame_src}; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'",
         script = extra(sources.script),
         style = extra(sources.style),
         connect = extra(sources.connect),
@@ -169,8 +177,20 @@ mod tests {
     #[test]
     fn test_page() {
         insta::assert_snapshot!(
-            page(&NO_SOURCES).to_str().unwrap(),
+            page(&test_site_config(), &NO_SOURCES).to_str().unwrap(),
             @"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+        );
+    }
+
+    #[test]
+    fn test_page_hide_client_logos() {
+        let site_config = SiteConfig {
+            hide_client_logos: true,
+            ..test_site_config()
+        };
+        insta::assert_snapshot!(
+            page(&site_config, &NO_SOURCES).to_str().unwrap(),
+            @"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'"
         );
     }
 
@@ -204,7 +224,8 @@ mod tests {
             Some("https://hcaptcha.com/ https://*.hcaptcha.com/")
         );
 
-        assert_eq!(register(&test_site_config()), page(&NO_SOURCES));
+        let site_config = test_site_config();
+        assert_eq!(register(&site_config), page(&site_config, &NO_SOURCES));
     }
 
     #[test]

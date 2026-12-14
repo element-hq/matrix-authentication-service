@@ -169,6 +169,7 @@ pub fn test_site_config() -> SiteConfig {
         session_limit: None,
         device_code_grant_enabled: true,
         device_code_user_code_auto_fill_enabled: true,
+        hide_client_logos: false,
     }
 }
 
@@ -432,7 +433,7 @@ impl TestState {
             .merge(crate::graphql_router(true))
             .merge(crate::admin_api_router().1);
 
-        let app = crate::finish_router(app)
+        let app = crate::finish_router(app, self)
             .with_state(self.clone())
             .into_service();
 
