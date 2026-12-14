@@ -87,6 +87,15 @@ pub fn register(site_config: &SiteConfig) -> HeaderValue {
     page(site_config, sources)
 }
 
+/// Hashes of the `<style>` element `vaul` injects on load: its stylesheet, and
+/// the empty string, as it is appended before being filled.
+/// `frontend/src/components/Dialog/vaul.test.ts` checks the first one.
+/// `vaul` should get replaced: <https://github.com/element-hq/compound/issues/427>
+const VAUL_STYLE_HASHES: &[&str] = &[
+    "'sha256-YIjArHm2rkb5J7hX9lUM1bnQ3Kp61MTfluMGkuyKwDw='",
+    "'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='",
+];
+
 /// For the account SPA shell, which can frame the plan management page.
 #[must_use]
 pub fn app(site_config: &SiteConfig, url_builder: &UrlBuilder) -> HeaderValue {
@@ -102,7 +111,7 @@ pub fn app(site_config: &SiteConfig, url_builder: &UrlBuilder) -> HeaderValue {
         site_config,
         &Sources {
             script: &[],
-            style: &["'unsafe-inline'"],
+            style: VAUL_STYLE_HASHES,
             connect: &[],
             frame: plan.as_slice(),
         },
@@ -241,7 +250,7 @@ mod tests {
 
         insta::assert_snapshot!(
             policy(None).to_str().unwrap(),
-            @"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+            @"default-src 'none'; script-src 'self'; style-src 'self' 'sha256-YIjArHm2rkb5J7hX9lUM1bnQ3Kp61MTfluMGkuyKwDw=' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'"
         );
         assert_eq!(
             csp_directive(&policy(Some("/plan")), "frame-src"),
