@@ -4,8 +4,8 @@
 // Please see LICENSE files in the repository root for full details.
 
 // Replaces `react-remove-scroll-bar` through an alias in vite.config.ts, as
-// the package injects a <style> element, which the CSP blocks. Exports what
-// react-remove-scroll imports; the rules are in shared.css.
+// the package injects a <style> element, which the CSP blocks. This exports
+// the same names, and relies on CSS defined in shared.css instead.
 
 import { useLayoutEffect } from "react";
 
@@ -17,9 +17,12 @@ export const fullWidthClassName = "width-before-scroll-bar";
 
 export const RemoveScrollBar: React.FC = () => {
   useLayoutEffect(() => {
+    // Several instances can be mounted at once, e.g. a dialog opened from a
+    // menu. The `data-scroll-locked` attribute on <body> counts them.
     const body = document.body;
     const locks = Number(body.getAttribute(lockAttribute) ?? 0);
-    // Measured before the first lock hides the scrollbar.
+    // The first lock measures the width of the scrollbar, before the CSS
+    // hides it, and sets it in a CSS variable on <body>.
     if (locks === 0) {
       const gap = Math.max(
         0,
@@ -30,6 +33,8 @@ export const RemoveScrollBar: React.FC = () => {
     body.setAttribute(lockAttribute, String(locks + 1));
 
     return () => {
+      // Decrease the counter, and remove the attribute and the variable with
+      // the last instance.
       const remaining = Number(body.getAttribute(lockAttribute)) - 1;
       if (remaining > 0) {
         body.setAttribute(lockAttribute, String(remaining));
