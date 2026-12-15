@@ -180,6 +180,8 @@ matrix:
 
 Allows loading custom templates
 
+Pages are served with a `Content-Security-Policy` which only allows scripts, styles and fonts from MAS's own assets, so custom templates cannot use inline `<script>` or `<style>`, or load them from other origins.
+
 ```yaml
 templates:
   # From where to load the templates

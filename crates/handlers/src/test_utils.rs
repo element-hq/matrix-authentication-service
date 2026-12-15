@@ -430,7 +430,9 @@ impl TestState {
             // We enable undocumented_oauth2_access for the tests, as it is easier to query the API
             // with it
             .merge(crate::graphql_router(true))
-            .merge(crate::admin_api_router().1)
+            .merge(crate::admin_api_router().1);
+
+        let app = crate::finish_router(app)
             .with_state(self.clone())
             .into_service();
 
@@ -914,6 +916,15 @@ impl ResponseExt for Response<String> {
         self.assert_header_value(CONTENT_TYPE, "application/json");
         serde_json::from_str(self.body()).expect("JSON deserialization failed")
     }
+}
+
+/// The value of the `name` directive in a `Content-Security-Policy`, if set.
+pub(crate) fn csp_directive<'a>(policy: &'a HeaderValue, name: &str) -> Option<&'a str> {
+    policy
+        .to_str()
+        .unwrap()
+        .split("; ")
+        .find_map(|directive| directive.strip_prefix(name)?.strip_prefix(' '))
 }
 
 /// A helper for storing and retrieving cookies in tests.

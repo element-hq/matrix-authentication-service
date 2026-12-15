@@ -10,15 +10,16 @@ use axum::{
     response::{Html, IntoResponse},
 };
 use axum_extra::extract::Query;
+use hyper::header::CONTENT_SECURITY_POLICY;
 use mas_axum_utils::{InternalError, cookies::CookieJar};
-use mas_data_model::{BoxClock, BoxRng};
+use mas_data_model::{BoxClock, BoxRng, SiteConfig};
 use mas_router::{LoginMethodHint, PostAuthAction, UrlBuilder};
 use mas_storage::BoxRepository;
 use mas_templates::{AppContext, TemplateContext, Templates};
 use serde::Deserialize;
 
 use crate::{
-    BoundActivityTracker, PreferredLanguage,
+    BoundActivityTracker, PreferredLanguage, csp,
     session::{SessionOrFallback, load_session_or_fallback},
 };
 
@@ -40,6 +41,7 @@ pub async fn get(
     State(templates): State<Templates>,
     activity_tracker: BoundActivityTracker,
     State(url_builder): State<UrlBuilder>,
+    State(site_config): State<SiteConfig>,
     Query(Params {
         action,
         unstable_login_hint,
@@ -90,8 +92,14 @@ pub async fn get(
 
     let ctx = AppContext::from_url_builder(&url_builder).with_language(locale);
     let content = templates.render_app(&ctx)?;
+    let policy = csp::app(&site_config, &url_builder);
 
-    Ok((cookie_jar, Html(content)).into_response())
+    Ok((
+        cookie_jar,
+        [(CONTENT_SECURITY_POLICY, policy)],
+        Html(content),
+    )
+        .into_response())
 }
 
 /// Like `get`, but allow anonymous access.
@@ -102,16 +110,21 @@ pub async fn get_anonymous(
     PreferredLanguage(locale): PreferredLanguage,
     State(templates): State<Templates>,
     State(url_builder): State<UrlBuilder>,
+    State(site_config): State<SiteConfig>,
 ) -> Result<impl IntoResponse, InternalError> {
     let ctx = AppContext::from_url_builder(&url_builder).with_language(locale);
     let content = templates.render_app(&ctx)?;
+    let policy = csp::app(&site_config, &url_builder);
 
-    Ok(Html(content).into_response())
+    Ok(([(CONTENT_SECURITY_POLICY, policy)], Html(content)).into_response())
 }
 
 #[cfg(test)]
 mod test {
-    use hyper::{Request, StatusCode, header::LOCATION};
+    use hyper::{
+        Request, StatusCode,
+        header::{CONTENT_SECURITY_POLICY, LOCATION},
+    };
     use mas_axum_utils::SessionInfoExt as _;
     use mas_router::{AccountAction, LoginMethodHint, Route};
     use mas_storage::{
@@ -123,6 +136,44 @@ mod test {
     use crate::test_utils::{
         CookieHelper, RequestBuilderExt, ResponseExt, TestState, add_upstream_oauth_provider, setup,
     };
+
+    /// Request the account page with the session of a new user.
+    async fn account_page(state: &TestState) -> hyper::Response<String> {
+        let mut rng = state.rng();
+        let mut repo = state.repository().await.unwrap();
+        let user = repo
+            .user()
+            .add(&mut rng, &state.clock, "alice".to_owned())
+            .await
+            .unwrap();
+        let browser_session = repo
+            .browser_session()
+            .add(&mut rng, &state.clock, &user, None)
+            .await
+            .unwrap();
+        repo.save().await.unwrap();
+
+        let cookies = CookieHelper::new();
+        cookies.import(state.cookie_jar().set_session(&browser_session));
+
+        let response = state
+            .request(cookies.with_cookies(Request::get("/account/").empty()))
+            .await;
+        response.assert_status(StatusCode::OK);
+        response
+    }
+
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_content_security_policy(pool: PgPool) {
+        setup();
+        let state = TestState::from_pool(pool).await.unwrap();
+
+        let response = account_page(&state).await;
+        insta::assert_snapshot!(
+            response.headers()[CONTENT_SECURITY_POLICY].to_str().unwrap(),
+            @"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+        );
+    }
 
     /// The deeplink hands the login-method hint over to the login page, next
     /// to the account-management action.
