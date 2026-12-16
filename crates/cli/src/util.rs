@@ -1,4 +1,4 @@
-// Copyright 2026 Element Creations Ltd.
+// Copyright 2025, 2026 Element Creations Ltd.
 // Copyright 2024, 2025 New Vector Ltd.
 // Copyright 2022-2024 The Matrix.org Foundation C.I.C.
 //
@@ -236,6 +236,10 @@ pub fn site_config_from_config(
         access_token_ttl: experimental_config.access_token_ttl,
         compat_token_ttl: experimental_config.compat_token_ttl,
         server_name: matrix_config.homeserver.clone(),
+        service_name: branding_config
+            .service_name
+            .clone()
+            .unwrap_or_else(|| matrix_config.homeserver.clone()),
         policy_uri: branding_config.policy_uri.clone(),
         tos_uri: branding_config.tos_uri.clone(),
         imprint: branding_config.imprint.clone(),
@@ -269,6 +273,7 @@ pub fn site_config_from_config(
         device_code_grant_enabled: oauth_config.device_code_grant_enabled,
         device_code_user_code_auto_fill_enabled: oauth_config
             .device_code_user_code_auto_fill_enabled,
+        show_client_logos: experimental_config.show_client_logos,
     })
 }
 
@@ -528,12 +533,27 @@ pub async fn load_policy_factory_dynamic_data(
     Ok(())
 }
 
+/// Create the HTTP client to use to talk to the homeserver
+pub fn homeserver_http_client_from_config(config: &MatrixConfig) -> reqwest::Client {
+    match &config.socket {
+        Some(socket) => mas_http::reqwest_unix_socket_client(socket),
+        None => mas_http::reqwest_client(),
+    }
+}
+
 /// Create a clonable, type-erased [`HomeserverConnection`] from the
-/// configuration
+/// configuration, with its own HTTP client
 pub async fn homeserver_connection_from_config(
     config: &MatrixConfig,
-    http_client: reqwest::Client,
 ) -> anyhow::Result<Arc<dyn HomeserverConnection>> {
+    let http_client = homeserver_http_client_from_config(config);
+    if let Some(socket) = &config.socket {
+        tracing::info!(
+            matrix.socket = %socket,
+            "Connecting to the homeserver through a Unix socket"
+        );
+    }
+
     Ok(match config.kind {
         HomeserverKind::Synapse | HomeserverKind::SynapseModern => {
             Arc::new(SynapseConnection::new(

@@ -21,6 +21,7 @@ const searchSchema = v.object({
 
 export const Route = createFileRoute("/reset-cross-signing")({
   validateSearch: searchSchema,
+  staticData: { title: (t) => t("frontend.page_titles.reset_identity") },
   component: () => (
     <Layout>
       <Outlet />

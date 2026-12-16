@@ -76,6 +76,7 @@ export const Route = createFileRoute("/devices/$")({
     });
   },
 
+  staticData: { title: (t) => t("frontend.page_titles.session") },
   notFoundComponent: NotFound,
 });
 

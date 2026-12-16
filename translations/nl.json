@@ -8,10 +8,6 @@
     "sign_out": "Uitloggen",
     "start_over": "Opnieuw beginnen"
   },
-  "app": {
-    "human_name": "Matrix Authentication Service",
-    "name": "matrix-authentication-service"
-  },
   "branding": {
     "privacy_policy": {
       "alt": "Link naar het privacybeleid van de service",

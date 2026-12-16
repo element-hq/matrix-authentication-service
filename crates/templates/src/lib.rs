@@ -506,7 +506,7 @@ mod tests {
 
         let path = Utf8Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/");
         let url_builder = UrlBuilder::new("https://example.com/".parse().unwrap(), None, None);
-        let branding = SiteBranding::new("example.com");
+        let branding = SiteBranding::new("example.com", "example.com");
         let features = SiteFeatures {
             password_login: true,
             password_registration: true,
@@ -514,6 +514,7 @@ mod tests {
             account_recovery: true,
             login_with_email_allowed: true,
             minimum_password_complexity: 3,
+            show_client_logos: true,
         };
         let vite_manifest_path =
             Utf8Path::new(env!("CARGO_MANIFEST_DIR")).join("../../frontend/dist/manifest.json");

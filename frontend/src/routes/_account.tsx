@@ -46,6 +46,7 @@ const query = queryOptions({
 
 export const Route = createFileRoute("/_account")({
   loader: ({ context }) => context.queryClient.ensureQueryData(query),
+  staticData: { title: (t) => t("frontend.account.title") },
   component: Account,
 });
 

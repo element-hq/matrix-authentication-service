@@ -102,6 +102,7 @@ export const Route = createFileRoute("/password/recovery/")({
     }
   },
 
+  staticData: { title: (t) => t("frontend.password_reset.title") },
   component: RecoverPassword,
 });
 

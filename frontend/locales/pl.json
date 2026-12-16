@@ -158,6 +158,14 @@
       "client_details_name": "Nazwa",
       "client_title": "Informacje o kliencie"
     },
+    "page_titles": {
+      "client": "App details",
+      "email_in_use": "Email address in use",
+      "not_found": "Page not found",
+      "reset_identity": "Reset identity",
+      "session": "Session details",
+      "sessions": "Sessions"
+    },
     "pagination_controls": {
       "total": "Razem: {{totalCount}}"
     },

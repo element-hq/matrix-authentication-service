@@ -168,11 +168,19 @@ matrix:
 
   # URL to which the homeserver is accessible from the service
   endpoint: "http://localhost:8008"
+
+  # Path to a Unix socket through which to connect to the homeserver, instead
+  # of connecting over TCP to the host and port in `endpoint`.
+  # `endpoint` still determines the scheme, the `Host` header and the base
+  # path of the requests.
+  #socket: /run/synapse/main.sock
 ```
 
 ## `templates`
 
 Allows loading custom templates
+
+Pages are served with a `Content-Security-Policy` which only allows scripts, styles and fonts from MAS's own assets, so custom templates cannot use inline `<script>` or `<style>`, or load them from other origins.
 
 ```yaml
 templates:
@@ -1102,4 +1110,13 @@ experimental:
      # recovered from another verified device or a recovery key. When enabled,
      # `hard_limit` must be at least 2.
      #dangerous_hard_limit_eviction: false
+
+  # Whether to show the logos advertised by OAuth 2.0 clients. When `false`, the
+  # consent pages show a generic icon, the account page shows no logo, and the
+  # `Content-Security-Policy` no longer allows images from any `https:` origin.
+  # Custom templates should check `features.show_client_logos` before showing
+  # `client.logo_uri`. Defaults to `true`.
+  # This is a stop-gap solution. See
+  # https://github.com/element-hq/matrix-authentication-service/issues/6278
+  #show_client_logos: true
 ```

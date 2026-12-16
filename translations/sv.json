@@ -10,8 +10,6 @@
     "start_over": "Börja om"
   },
   "app": {
-    "human_name": "Matrix Authentication Service",
-    "name": "matrix-authentication-service",
     "technical_description": "Dokument för OpenID Connect-identifiering: <a class=\"cpd-link\" data-kind=\"primary\" href=\"%(discovery_url)s\">%(discovery_url)s</a>"
   },
   "branding": {

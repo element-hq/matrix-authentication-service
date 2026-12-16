@@ -27,6 +27,7 @@ export const Route = createFileRoute("/emails/$id/in-use")({
     }
   },
 
+  staticData: { title: (t) => t("frontend.page_titles.email_in_use") },
   component: EmailInUse,
 });
 

@@ -6,9 +6,11 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  type AnyRouter,
   createMemoryHistory,
   createRouter,
-  RouterProvider,
+  Matches,
+  RouterContextProvider,
 } from "@tanstack/react-router";
 import { type RenderResult, render, waitFor } from "@testing-library/react";
 import { TooltipProvider } from "@vector-im/compound-web";
@@ -17,6 +19,7 @@ import { setupServer } from "msw/node";
 import { I18nextProvider } from "react-i18next";
 import { afterAll, afterEach, beforeAll } from "vitest";
 import { routeTree } from "../../src/routeTree.gen";
+import { AppTitle } from "../../src/utils/documentTitle";
 import { handlers } from "../mocks/handlers";
 
 export const server = setupServer(...handlers);
@@ -30,7 +33,9 @@ afterAll(() => server.close());
 // Reset handlers after each test `important for test isolation`
 afterEach(() => server.resetHandlers());
 
-async function renderPage(route: string): Promise<RenderResult> {
+async function renderPage(
+  route: string,
+): Promise<RenderResult & { router: AnyRouter }> {
   // Create a new query client and a new router
   const queryClient = new QueryClient();
   const history = createMemoryHistory({ initialEntries: [route] });
@@ -43,7 +48,10 @@ async function renderPage(route: string): Promise<RenderResult> {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <I18nextProvider i18n={i18n}>
-          <RouterProvider router={router} />
+          <RouterContextProvider router={router}>
+            <AppTitle serviceName="example.com" />
+            <Matches />
+          </RouterContextProvider>
         </I18nextProvider>
       </TooltipProvider>
     </QueryClientProvider>,
@@ -62,7 +70,7 @@ async function renderPage(route: string): Promise<RenderResult> {
     { timeout: 4000 },
   );
 
-  return result;
+  return { ...result, router };
 }
 
 export { renderPage };

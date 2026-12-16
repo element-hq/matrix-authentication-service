@@ -157,6 +157,14 @@
       "client_details_name": "Navn",
       "client_title": "Klient informasjon"
     },
+    "page_titles": {
+      "client": "App details",
+      "email_in_use": "Email address in use",
+      "not_found": "Page not found",
+      "reset_identity": "Reset identity",
+      "session": "Session details",
+      "sessions": "Sessions"
+    },
     "pagination_controls": {
       "total": "Totalt: {{totalCount}}"
     },

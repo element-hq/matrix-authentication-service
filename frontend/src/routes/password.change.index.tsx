@@ -65,6 +65,7 @@ const query = queryOptions({
 
 export const Route = createFileRoute("/password/change/")({
   loader: ({ context }) => context.queryClient.ensureQueryData(query),
+  staticData: { title: (t) => t("frontend.password_change.title") },
   component: ChangePassword,
 });
 

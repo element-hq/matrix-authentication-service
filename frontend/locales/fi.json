@@ -157,6 +157,14 @@
       "client_details_name": "Nimi",
       "client_title": "Sovelluksen tiedot"
     },
+    "page_titles": {
+      "client": "App details",
+      "email_in_use": "Email address in use",
+      "not_found": "Page not found",
+      "reset_identity": "Reset identity",
+      "session": "Session details",
+      "sessions": "Sessions"
+    },
     "pagination_controls": {
       "total": "Yhteensä: {{totalCount}}"
     },
