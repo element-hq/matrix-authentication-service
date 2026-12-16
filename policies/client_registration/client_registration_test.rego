@@ -373,6 +373,20 @@ test_native_redirect_uri_custom_scheme if {
 		"client_uri": "https://example.com/",
 		"redirect_uris": ["org.example.app:/callback"],
 	}
+
+	# Custom schemes without a period are disallowed per RFC 8252 section 8.4,
+	# even if they match a single-label client_uri hostname
+	not client_registration.allow with input.client_metadata as {
+		"application_type": "native",
+		"client_uri": "https://javascript/",
+		"redirect_uris": ["javascript:/callback"],
+	}
+
+	not client_registration.allow with input.client_metadata as {
+		"application_type": "native",
+		"client_uri": "https://data/",
+		"redirect_uris": ["data:/callback"],
+	}
 }
 
 test_reverse_dns_match_parse if {

@@ -53,6 +53,23 @@ pub const DEFAULT_SIGNING_ALGORITHM: &JsonWebSignatureAlg = &JsonWebSignatureAlg
 pub const DEFAULT_ENCRYPTION_ENC_ALGORITHM: &JsonWebEncryptionEnc =
     &JsonWebEncryptionEnc::A128CbcHs256;
 
+/// Returns `true` if the given URL uses a scheme allowed for a redirect URI.
+///
+/// The [Matrix specification] requires private-use URI schemes to be the
+/// client URI hostname in reverse-DNS notation, deferring to RFC 8252. On top
+/// of that, following [RFC 8252 section 8.4], any private-use URI scheme that
+/// doesn't contain a period character (".") is rejected. This also rules out
+/// schemes that browsers execute or resolve locally, like `javascript:` or
+/// `data:`.
+///
+/// [Matrix specification]: https://spec.matrix.org/v1.15/client-server-api/#redirect-uri-validation
+/// [RFC 8252 section 8.4]: https://www.rfc-editor.org/rfc/rfc8252#section-8.4
+#[must_use]
+pub fn is_allowed_redirect_uri_scheme(url: &Url) -> bool {
+    let is_private_use_scheme = !matches!(url.scheme(), "http" | "https");
+    !is_private_use_scheme || url.scheme().contains('.')
+}
+
 /// A collection of localized variants.
 ///
 /// Always includes one non-localized variant.
@@ -451,6 +468,14 @@ impl ClientMetadata {
                 return Err(ClientMetadataVerificationError::RedirectUriWithFragment(
                     uri.clone(),
                 ));
+            }
+
+            if let Some(uri) = uris.iter().find(|uri| !is_allowed_redirect_uri_scheme(uri)) {
+                return Err(
+                    ClientMetadataVerificationError::RedirectUriPrivateUseSchemeWithoutPeriod(
+                        uri.clone(),
+                    ),
+                );
             }
         } else if has_authorization_code || has_implicit {
             // Required for authorization code and implicit flows
@@ -857,6 +882,13 @@ pub enum ClientMetadataVerificationError {
     #[error("redirect URI with fragment: {0}")]
     RedirectUriWithFragment(Url),
 
+    /// The redirect URI uses a private-use scheme that doesn't contain a
+    /// period, which [RFC 8252 section 8.4] says should be rejected.
+    ///
+    /// [RFC 8252 section 8.4]: https://www.rfc-editor.org/rfc/rfc8252#section-8.4
+    #[error("redirect URI with a private-use scheme that doesn't contain a period: {0}")]
+    RedirectUriPrivateUseSchemeWithoutPeriod(Url),
+
     /// The given response type is not compatible with the grant types.
     #[error("'{0}' response type not compatible with grant types")]
     IncoherentResponseType(ResponseType),
@@ -983,8 +1015,32 @@ mod tests {
         );
         assert_eq!(uri, wrong_uri);
 
+        for wrong_uri in [
+            "javascript:/callback",
+            "JavaScript:alert(1)",
+            "vbscript:/a/",
+            "data:/a/",
+            "blob:https://example.com/a",
+            "file:///etc/passwd",
+            "filesystem:https://example.com/a",
+            "about:blank",
+            "myapp:/callback",
+        ] {
+            let wrong_uri = Url::parse(wrong_uri).unwrap();
+            metadata.redirect_uris = Some(vec![
+                Url::parse("http://localhost/").unwrap(),
+                wrong_uri.clone(),
+            ]);
+            let uri = assert_matches!(
+                metadata.clone().validate(),
+                Err(ClientMetadataVerificationError::RedirectUriPrivateUseSchemeWithoutPeriod(uri)) => uri
+            );
+            assert_eq!(uri, wrong_uri);
+        }
+
         // Ok - Path & Query
         metadata.redirect_uris = Some(vec![
+            Url::parse("com.example.app:/callback").unwrap(),
             Url::parse("http://localhost/").unwrap(),
             Url::parse("http://localhost/oidc").unwrap(),
             Url::parse("http://localhost/?oidc").unwrap(),
