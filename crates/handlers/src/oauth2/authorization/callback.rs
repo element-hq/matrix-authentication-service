@@ -1,3 +1,4 @@
+// Copyright 2025, 2026 Element Creations Ltd.
 // Copyright 2024, 2025 New Vector Ltd.
 // Copyright 2022-2024 The Matrix.org Foundation C.I.C.
 //
@@ -8,7 +9,10 @@
 
 use std::collections::HashMap;
 
-use axum::response::{Html, IntoResponse, Redirect, Response};
+use axum::{
+    Extension,
+    response::{Html, IntoResponse, Redirect, Response},
+};
 use mas_data_model::AuthorizationGrant;
 use mas_i18n::DataLocale;
 use mas_templates::{FormPostContext, Templates};
@@ -16,6 +20,8 @@ use oauth2_types::requests::ResponseMode;
 use serde::Serialize;
 use thiserror::Error;
 use url::Url;
+
+use crate::csp;
 
 #[derive(Debug, Clone)]
 enum CallbackDestinationMode {
@@ -177,9 +183,10 @@ impl CallbackDestination {
                     state,
                     params,
                 };
+                let form_target = csp::FormTarget(redirect_uri.clone());
                 let ctx = FormPostContext::new_for_url(redirect_uri, merged).with_language(locale);
                 let rendered = templates.render_form_post(&ctx)?;
-                Ok(Html(rendered).into_response())
+                Ok((Extension(form_target), Html(rendered)).into_response())
             }
         }
     }

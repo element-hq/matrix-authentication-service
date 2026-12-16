@@ -173,7 +173,7 @@ mod test {
         let response = account_page(&state).await;
         insta::assert_snapshot!(
             response.headers()[CONTENT_SECURITY_POLICY].to_str().unwrap(),
-            @"default-src 'none'; script-src 'self'; style-src 'self' 'sha256-YIjArHm2rkb5J7hX9lUM1bnQ3Kp61MTfluMGkuyKwDw=' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+            @"default-src 'none'; script-src 'self'; style-src 'self' 'sha256-YIjArHm2rkb5J7hX9lUM1bnQ3Kp61MTfluMGkuyKwDw=' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; worker-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
         );
     }
 

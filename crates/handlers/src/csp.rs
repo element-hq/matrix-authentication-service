@@ -5,19 +5,35 @@
 
 //! `Content-Security-Policy` header values.
 //!
-//! Page policies do not set `form-action`. Chromium and Safari enforce it on
-//! every redirect after a form submission, and some forms here redirect to
-//! another origin.
+//! Chromium and Safari also check the redirects following a form submission
+//! against `form-action`. Responses default to `'self'`. A page whose forms
+//! lead to a client names it with a [`FormTarget`] response extension.
 
+use axum::response::Response;
 use http::{HeaderValue, header::CONTENT_SECURITY_POLICY};
 use mas_data_model::{CaptchaService, SiteConfig};
 use mas_router::UrlBuilder;
 use tower_http::set_header::SetResponseHeaderLayer;
 use url::Url;
 
-/// Sets the page policy on responses which have none.
-pub fn default_layer(site_config: &SiteConfig) -> SetResponseHeaderLayer<HeaderValue> {
-    SetResponseHeaderLayer::if_not_present(CONTENT_SECURITY_POLICY, page(site_config, &NO_SOURCES))
+/// A response extension for a server-rendered page whose forms can lead to
+/// this URL, directly or through the redirects following their submission.
+#[derive(Debug, Clone)]
+pub struct FormTarget(pub Url);
+
+/// Sets the page policy, scoped to the [`FormTarget`] of the response, on
+/// responses which have none.
+pub fn default_layer(
+    site_config: &SiteConfig,
+) -> SetResponseHeaderLayer<impl Fn(&Response) -> Option<HeaderValue> + Clone + use<>> {
+    let site_config = site_config.clone();
+    let policy = page(&site_config, &NO_SOURCES, None);
+    SetResponseHeaderLayer::if_not_present(CONTENT_SECURITY_POLICY, move |response: &Response| {
+        Some(match response.extensions().get::<FormTarget>() {
+            Some(FormTarget(target)) => page(&site_config, &NO_SOURCES, Some(target)),
+            None => policy.clone(),
+        })
+    })
 }
 
 /// Sources a page adds to the page policy.
@@ -84,7 +100,7 @@ pub fn register(site_config: &SiteConfig) -> HeaderValue {
         Some(CaptchaService::HCaptcha) => &HCAPTCHA,
     };
 
-    page(site_config, sources)
+    page(site_config, sources, None)
 }
 
 /// Hashes of the `<style>` element `vaul` injects on load: its stylesheet, and
@@ -115,6 +131,7 @@ pub fn app(site_config: &SiteConfig, url_builder: &UrlBuilder) -> HeaderValue {
             connect: &[],
             frame: plan.as_slice(),
         },
+        None,
     )
 }
 
@@ -122,7 +139,7 @@ pub fn app(site_config: &SiteConfig, url_builder: &UrlBuilder) -> HeaderValue {
 /// `img-src data:` is for the images inlined in the account page and Swagger
 /// UI bundles, `https:` for client logos when they are shown. `worker-src`
 /// falls back to `script-src`, not to `default-src`.
-fn page(site_config: &SiteConfig, sources: &Sources<'_>) -> HeaderValue {
+fn page(site_config: &SiteConfig, sources: &Sources<'_>, form_target: Option<&Url>) -> HeaderValue {
     let img_src = if site_config.show_client_logos {
         "'self' data: https:"
     } else {
@@ -133,11 +150,29 @@ fn page(site_config: &SiteConfig, sources: &Sources<'_>) -> HeaderValue {
         .map_or_default(|frame| format!("; frame-src{}", extra(frame)));
 
     header(format!(
-        "default-src 'none'; script-src 'self'{script}; style-src 'self'{style}; img-src {img_src}; font-src 'self'; connect-src 'self'{connect}{frame_src}; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+        "default-src 'none'; script-src 'self'{script}; style-src 'self'{style}; img-src {img_src}; font-src 'self'; connect-src 'self'{connect}{frame_src}; worker-src 'none'{form_action}; frame-ancestors 'none'; base-uri 'none'",
         script = extra(sources.script),
         style = extra(sources.style),
         connect = extra(sources.connect),
+        form_action = form_action(form_target),
     ))
+}
+
+/// The `form-action` directive of a page whose forms lead to this origin and,
+/// if set, to `target`. Empty if `target` has no host-source, as with the
+/// `http://[::1]` redirect URI of a native client, since `'self'` alone would
+/// block the redirect there.
+fn form_action(target: Option<&Url>) -> String {
+    let Some(target) = target else {
+        return "; form-action 'self'".to_owned();
+    };
+
+    let source = match target.scheme() {
+        "http" | "https" => host_source(target),
+        scheme => Some(format!("{scheme}:")),
+    };
+
+    source.map_or_default(|source| format!("; form-action 'self' {source}"))
 }
 
 /// The origin of a URL as a CSP host-source. A URL host may hold `;` or `,`,
@@ -186,8 +221,8 @@ mod tests {
     #[test]
     fn test_page() {
         insta::assert_snapshot!(
-            page(&test_site_config(), &NO_SOURCES).to_str().unwrap(),
-            @"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+            page(&test_site_config(), &NO_SOURCES, None).to_str().unwrap(),
+            @"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; worker-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
         );
     }
 
@@ -199,16 +234,39 @@ mod tests {
         };
         // `img-src` has no `https:` source
         insta::assert_snapshot!(
-            page(&site_config, &NO_SOURCES).to_str().unwrap(),
-            @"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+            page(&site_config, &NO_SOURCES, None).to_str().unwrap(),
+            @"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
         );
+    }
+
+    #[test]
+    fn test_form_action() {
+        let form_action = |target: &str| {
+            let target = Url::parse(target).unwrap();
+            let policy = page(&test_site_config(), &NO_SOURCES, Some(&target));
+            csp_directive(&policy, "form-action").map(ToOwned::to_owned)
+        };
+
+        assert_eq!(
+            form_action("https://client.example.com:8443/callback?query").as_deref(),
+            Some("'self' https://client.example.com:8443")
+        );
+        assert_eq!(
+            form_action("http://127.0.0.1:53124/callback").as_deref(),
+            Some("'self' http://127.0.0.1:53124")
+        );
+        assert_eq!(
+            form_action("io.element.app:/callback").as_deref(),
+            Some("'self' io.element.app:")
+        );
+        assert_eq!(form_action("http://[::1]:53124/callback"), None);
     }
 
     #[test]
     fn test_register() {
         insta::assert_snapshot!(
             register(&with_captcha(CaptchaService::RecaptchaV2)).to_str().unwrap(),
-            @"default-src 'none'; script-src 'self' https://www.recaptcha.net/recaptcha/ https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; style-src 'self'; img-src 'self' data: https:; font-src 'self'; connect-src 'self' https://www.recaptcha.net/recaptcha/ https://www.google.com/recaptcha/; frame-src https://www.recaptcha.net/recaptcha/ https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+            @"default-src 'none'; script-src 'self' https://www.recaptcha.net/recaptcha/ https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; style-src 'self'; img-src 'self' data: https:; font-src 'self'; connect-src 'self' https://www.recaptcha.net/recaptcha/ https://www.google.com/recaptcha/; frame-src https://www.recaptcha.net/recaptcha/ https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; worker-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
         );
 
         let turnstile = register(&with_captcha(CaptchaService::CloudflareTurnstile));
@@ -235,7 +293,10 @@ mod tests {
         );
 
         let site_config = test_site_config();
-        assert_eq!(register(&site_config), page(&site_config, &NO_SOURCES));
+        assert_eq!(
+            register(&site_config),
+            page(&site_config, &NO_SOURCES, None)
+        );
     }
 
     #[test]
@@ -251,7 +312,7 @@ mod tests {
 
         insta::assert_snapshot!(
             policy(None).to_str().unwrap(),
-            @"default-src 'none'; script-src 'self'; style-src 'self' 'sha256-YIjArHm2rkb5J7hX9lUM1bnQ3Kp61MTfluMGkuyKwDw=' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+            @"default-src 'none'; script-src 'self'; style-src 'self' 'sha256-YIjArHm2rkb5J7hX9lUM1bnQ3Kp61MTfluMGkuyKwDw=' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; worker-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
         );
         assert_eq!(
             csp_directive(&policy(Some("/plan")), "frame-src"),

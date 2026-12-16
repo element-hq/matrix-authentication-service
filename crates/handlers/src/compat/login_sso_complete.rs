@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use axum::{
+    Extension,
     extract::{Form, Path, State},
     response::{Html, IntoResponse, Redirect, Response},
 };
@@ -32,7 +33,7 @@ use serde::Deserialize;
 use ulid::Ulid;
 
 use crate::{
-    BoundActivityTracker, PreferredLanguage,
+    BoundActivityTracker, PreferredLanguage, csp,
     session::{SessionOrFallback, count_user_sessions_for_limiting, load_session_or_fallback},
 };
 
@@ -178,6 +179,8 @@ pub async fn get(
         display_name,
     };
 
+    // The form submission redirects to the client
+    let form_target = Extension(csp::FormTarget(login.redirect_uri.clone()));
     let ctx = CompatSsoContext::new(login, matrix_user)
         .with_session(session)
         .with_csrf(csrf_token.form_value())
@@ -185,7 +188,7 @@ pub async fn get(
 
     let content = templates.render_sso_login(&ctx)?;
 
-    Ok((cookie_jar, Html(content)).into_response())
+    Ok((cookie_jar, form_target, Html(content)).into_response())
 }
 
 #[tracing::instrument(
@@ -313,4 +316,62 @@ pub async fn post(
     repo.save().await?;
 
     Ok((cookie_jar, Redirect::to(redirect_uri.as_str())).into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use hyper::{Request, StatusCode, header::CONTENT_SECURITY_POLICY};
+    use mas_axum_utils::SessionInfoExt as _;
+    use mas_router::{CompatLoginSsoComplete, Route};
+    use mas_storage::{
+        RepositoryAccess,
+        compat::CompatSsoLoginRepository,
+        user::{BrowserSessionRepository, UserRepository},
+    };
+    use sqlx::PgPool;
+
+    use crate::test_utils::{CookieHelper, RequestBuilderExt, ResponseExt, TestState, setup};
+
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_content_security_policy(pool: PgPool) {
+        setup();
+        let state = TestState::from_pool(pool).await.unwrap();
+
+        let mut rng = state.rng();
+        let mut repo = state.repository().await.unwrap();
+        let user = repo
+            .user()
+            .add(&mut rng, &state.clock, "alice".to_owned())
+            .await
+            .unwrap();
+        let browser_session = repo
+            .browser_session()
+            .add(&mut rng, &state.clock, &user, None)
+            .await
+            .unwrap();
+        let login = repo
+            .compat_sso_login()
+            .add(
+                &mut rng,
+                &state.clock,
+                "login-token".to_owned(),
+                "https://app.example.org/sso?from=mas".parse().unwrap(),
+            )
+            .await
+            .unwrap();
+        repo.save().await.unwrap();
+
+        let cookies = CookieHelper::new();
+        cookies.import(state.cookie_jar().set_session(&browser_session));
+
+        let path = CompatLoginSsoComplete::new(login.id, None).path_and_query();
+        let response = state
+            .request(cookies.with_cookies(Request::get(path.as_ref()).empty()))
+            .await;
+        response.assert_status(StatusCode::OK);
+        insta::assert_snapshot!(
+            response.headers()[CONTENT_SECURITY_POLICY].to_str().unwrap(),
+            @"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; worker-src 'none'; form-action 'self' https://app.example.org; frame-ancestors 'none'; base-uri 'none'"
+        );
+    }
 }

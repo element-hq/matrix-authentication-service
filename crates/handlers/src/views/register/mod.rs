@@ -400,7 +400,7 @@ mod tests {
         response.assert_status(StatusCode::OK);
         insta::assert_snapshot!(
             response.headers()[CONTENT_SECURITY_POLICY].to_str().unwrap(),
-            @"default-src 'none'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; frame-src https://challenges.cloudflare.com; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+            @"default-src 'none'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; frame-src https://challenges.cloudflare.com; worker-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
         );
     }
 

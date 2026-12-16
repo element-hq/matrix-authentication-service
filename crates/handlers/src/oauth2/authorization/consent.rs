@@ -8,6 +8,7 @@
 use std::{sync::Arc, time::Duration};
 
 use axum::{
+    Extension,
     extract::{Form, Path, State},
     response::{Html, IntoResponse, Response},
 };
@@ -34,7 +35,7 @@ use ulid::Ulid;
 
 use super::callback::CallbackDestination;
 use crate::{
-    BoundActivityTracker, PreferredLanguage, impl_from_error_for_route,
+    BoundActivityTracker, PreferredLanguage, csp, impl_from_error_for_route,
     oauth2::generate_id_token,
     session::{SessionOrFallback, count_user_sessions_for_limiting, load_session_or_fallback},
 };
@@ -165,6 +166,10 @@ pub(crate) async fn get(
             },
         })
         .await?;
+    // Submitting the consent form redirects to the client, and so does the
+    // "Cancel" button in the `form_post` response mode
+    let form_target = Extension(csp::FormTarget(grant.redirect_uri.clone()));
+
     if !res.valid() {
         let ctx = PolicyViolationContext::for_authorization_grant(grant, client, res.violations)
             .with_session(session)
@@ -173,7 +178,7 @@ pub(crate) async fn get(
 
         let content = templates.render_policy_violation(&ctx)?;
 
-        return Ok((cookie_jar, Html(content)).into_response());
+        return Ok((cookie_jar, form_target, Html(content)).into_response());
     }
 
     // Fetch informations about the user. This is purely cosmetic, so we let it
@@ -213,7 +218,7 @@ pub(crate) async fn get(
 
     let content = templates.render_consent(&ctx)?;
 
-    Ok((cookie_jar, Html(content)).into_response())
+    Ok((cookie_jar, form_target, Html(content)).into_response())
 }
 
 #[tracing::instrument(
@@ -305,6 +310,7 @@ pub(crate) async fn post(
         .await?;
 
     if !res.valid() {
+        let form_target = Extension(csp::FormTarget(grant.redirect_uri.clone()));
         let ctx = PolicyViolationContext::for_authorization_grant(grant, client, res.violations)
             .with_session(browser_session)
             .with_csrf(csrf_token.form_value())
@@ -312,7 +318,7 @@ pub(crate) async fn post(
 
         let content = templates.render_policy_violation(&ctx)?;
 
-        return Ok((cookie_jar, Html(content)).into_response());
+        return Ok((cookie_jar, form_target, Html(content)).into_response());
     }
 
     // All good, let's fulfill the grant with the browser session.
