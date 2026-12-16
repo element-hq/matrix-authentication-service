@@ -120,13 +120,13 @@ pub fn app(site_config: &SiteConfig, url_builder: &UrlBuilder) -> HeaderValue {
 
 /// The policy of every HTML page, with `sources` added.
 /// `img-src data:` is for the images inlined in the account page and Swagger
-/// UI bundles, `https:` for client logos unless they are hidden. `worker-src`
+/// UI bundles, `https:` for client logos when they are shown. `worker-src`
 /// falls back to `script-src`, not to `default-src`.
 fn page(site_config: &SiteConfig, sources: &Sources<'_>) -> HeaderValue {
-    let img_src = if site_config.hide_client_logos {
-        "'self' data:"
-    } else {
+    let img_src = if site_config.show_client_logos {
         "'self' data: https:"
+    } else {
+        "'self' data:"
     };
     let frame_src = Some(sources.frame)
         .filter(|frame| !frame.is_empty())
@@ -192,11 +192,12 @@ mod tests {
     }
 
     #[test]
-    fn test_page_hide_client_logos() {
+    fn test_page_without_client_logos() {
         let site_config = SiteConfig {
-            hide_client_logos: true,
+            show_client_logos: false,
             ..test_site_config()
         };
+        // `img-src` has no `https:` source
         insta::assert_snapshot!(
             page(&site_config, &NO_SOURCES).to_str().unwrap(),
             @"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'"

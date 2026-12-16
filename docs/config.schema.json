@@ -2950,8 +2950,8 @@
             }
           ]
         },
-        "hide_client_logos": {
-          "description": "Experimental feature to stop showing the logos advertised by OAuth 2.0\nclients: the consent pages show a generic icon and the account page\nshows no logo. The `Content-Security-Policy` of the pages then no longer\nallows images from any `https:` origin.\n\nDefaults to `false`.",
+        "show_client_logos": {
+          "description": "Whether to show the logos advertised by OAuth 2.0 clients. When `false`,\nthe consent pages show a generic icon, the account page shows no logo,\nand the `Content-Security-Policy` no longer allows images from any\n`https:` origin.\n\nThis is a stop-gap solution. See\n<https://github.com/element-hq/matrix-authentication-service/issues/6278>\n\nDefaults to `true`.",
           "type": "boolean"
         }
       }

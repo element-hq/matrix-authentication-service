@@ -133,6 +133,6 @@ pub struct SiteConfig {
     /// query parameter to auto-fill the user code.
     pub device_code_user_code_auto_fill_enabled: bool,
 
-    /// Whether to hide the logos advertised by OAuth 2.0 clients.
-    pub hide_client_logos: bool,
+    /// Whether to show the logos advertised by OAuth 2.0 clients.
+    pub show_client_logos: bool,
 }

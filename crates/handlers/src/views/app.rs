@@ -178,12 +178,12 @@ mod test {
     }
 
     #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
-    async fn test_content_security_policy_hide_client_logos(pool: PgPool) {
+    async fn test_content_security_policy_without_client_logos(pool: PgPool) {
         setup();
         let state = TestState::from_pool_with_site_config(
             pool,
             SiteConfig {
-                hide_client_logos: true,
+                show_client_logos: false,
                 ..test_site_config()
             },
         )
@@ -191,6 +191,7 @@ mod test {
         .unwrap();
 
         let response = account_page(&state).await;
+        // `img-src` has no `https:` source
         insta::assert_snapshot!(
             response.headers()[CONTENT_SECURITY_POLICY].to_str().unwrap(),
             @"default-src 'none'; script-src 'self'; style-src 'self' 'sha256-YIjArHm2rkb5J7hX9lUM1bnQ3Kp61MTfluMGkuyKwDw=' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'"

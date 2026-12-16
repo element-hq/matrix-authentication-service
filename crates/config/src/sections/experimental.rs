@@ -18,6 +18,11 @@ fn default_true() -> bool {
     true
 }
 
+#[expect(clippy::trivially_copy_pass_by_ref)]
+fn is_default_true(value: &bool) -> bool {
+    *value == default_true()
+}
+
 fn default_false() -> bool {
     false
 }
@@ -96,14 +101,17 @@ pub struct ExperimentalConfig {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session_limit: Option<SessionLimitConfig>,
 
-    /// Experimental feature to stop showing the logos advertised by OAuth 2.0
-    /// clients: the consent pages show a generic icon and the account page
-    /// shows no logo. The `Content-Security-Policy` of the pages then no longer
-    /// allows images from any `https:` origin.
+    /// Whether to show the logos advertised by OAuth 2.0 clients. When `false`,
+    /// the consent pages show a generic icon, the account page shows no logo,
+    /// and the `Content-Security-Policy` no longer allows images from any
+    /// `https:` origin.
     ///
-    /// Defaults to `false`.
-    #[serde(default = "default_false", skip_serializing_if = "std::ops::Not::not")]
-    pub hide_client_logos: bool,
+    /// This is a stop-gap solution. See
+    /// <https://github.com/element-hq/matrix-authentication-service/issues/6278>
+    ///
+    /// Defaults to `true`.
+    #[serde(default = "default_true", skip_serializing_if = "is_default_true")]
+    pub show_client_logos: bool,
 }
 
 impl Default for ExperimentalConfig {
@@ -114,7 +122,7 @@ impl Default for ExperimentalConfig {
             inactive_session_expiration: None,
             plan_management_iframe_uri: None,
             session_limit: None,
-            hide_client_logos: false,
+            show_client_logos: default_true(),
         }
     }
 }
@@ -126,7 +134,7 @@ impl ExperimentalConfig {
             && self.inactive_session_expiration.is_none()
             && self.plan_management_iframe_uri.is_none()
             && self.session_limit.is_none()
-            && !self.hide_client_logos
+            && is_default_true(&self.show_client_logos)
     }
 }
 

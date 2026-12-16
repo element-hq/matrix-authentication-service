@@ -169,7 +169,7 @@ pub fn test_site_config() -> SiteConfig {
         session_limit: None,
         device_code_grant_enabled: true,
         device_code_user_code_auto_fill_enabled: true,
-        hide_client_logos: false,
+        show_client_logos: true,
     }
 }
 

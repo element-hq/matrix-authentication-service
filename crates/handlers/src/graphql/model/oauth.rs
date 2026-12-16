@@ -172,9 +172,9 @@ impl OAuth2Client {
     }
 
     /// Logo URI advertised by the client. Always null if the server is
-    /// configured to hide client logos.
+    /// configured not to show client logos.
     pub async fn logo_uri(&self, ctx: &Context<'_>) -> Option<&Url> {
-        if ctx.state().site_config().hide_client_logos {
+        if !ctx.state().site_config().show_client_logos {
             return None;
         }
 

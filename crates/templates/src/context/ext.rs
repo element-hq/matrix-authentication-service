@@ -51,7 +51,7 @@ impl SiteConfigExt for SiteConfig {
             account_recovery: self.account_recovery_allowed,
             login_with_email_allowed: self.login_with_email_allowed,
             minimum_password_complexity: self.minimum_password_complexity,
-            hide_client_logos: self.hide_client_logos,
+            show_client_logos: self.show_client_logos,
         }
     }
 }
