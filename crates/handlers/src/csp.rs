@@ -188,6 +188,7 @@ mod tests {
             show_client_logos: false,
             ..test_site_config()
         };
+        // `img-src` has no `https:` source
         insta::assert_snapshot!(
             page(&site_config, &NO_SOURCES).to_str().unwrap(),
             @"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'"

@@ -191,6 +191,7 @@ mod test {
         .unwrap();
 
         let response = account_page(&state).await;
+        // `img-src` has no `https:` source
         insta::assert_snapshot!(
             response.headers()[CONTENT_SECURITY_POLICY].to_str().unwrap(),
             @"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'"

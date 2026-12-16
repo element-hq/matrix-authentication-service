@@ -1670,6 +1670,7 @@ mod test {
 
         let response = state.request(Request::get("/login").empty()).await;
         response.assert_status(StatusCode::OK);
+        // `img-src` has no `https:` source
         insta::assert_snapshot!(
             response.headers()[CONTENT_SECURITY_POLICY].to_str().unwrap(),
             @"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'"
