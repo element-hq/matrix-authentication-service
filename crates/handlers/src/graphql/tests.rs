@@ -413,7 +413,7 @@ async fn test_client_logo_uri_hidden(pool: PgPool) {
     let state = TestState::from_pool_with_site_config(
         pool,
         SiteConfig {
-            hide_client_logos: true,
+            show_client_logos: false,
             ..test_site_config()
         },
     )

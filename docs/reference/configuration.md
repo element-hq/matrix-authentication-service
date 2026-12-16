@@ -1111,11 +1111,10 @@ experimental:
      # `hard_limit` must be at least 2.
      #dangerous_hard_limit_eviction: false
 
-  # Experimental feature to stop showing the logos advertised by OAuth 2.0
-  # clients: the consent pages show a generic icon and the account page shows no
-  # logo. The `Content-Security-Policy` of the pages then no longer allows
-  # images from any `https:` origin. Custom templates should check
-  # `features.hide_client_logos` before showing `client.logo_uri`. Defaults to
-  # `false`.
-  #hide_client_logos: false
+  # Whether to show the logos advertised by OAuth 2.0 clients. When `false`, the
+  # consent pages show a generic icon, the account page shows no logo, and the
+  # `Content-Security-Policy` no longer allows images from any `https:` origin.
+  # Custom templates should check `features.show_client_logos` before showing
+  # `client.logo_uri`. Defaults to `true`.
+  #show_client_logos: true
 ```

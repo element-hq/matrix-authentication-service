@@ -1656,12 +1656,12 @@ mod test {
     }
 
     #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
-    async fn test_content_security_policy_hide_client_logos(pool: PgPool) {
+    async fn test_content_security_policy_without_client_logos(pool: PgPool) {
         setup();
         let state = TestState::from_pool_with_site_config(
             pool,
             SiteConfig {
-                hide_client_logos: true,
+                show_client_logos: false,
                 ..test_site_config()
             },
         )

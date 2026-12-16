@@ -34,8 +34,8 @@ pub struct SiteFeatures {
     /// The minimum password complexity score required for new passwords.
     pub minimum_password_complexity: u8,
 
-    /// Whether the logos advertised by OAuth 2.0 clients are hidden.
-    pub hide_client_logos: bool,
+    /// Whether the logos advertised by OAuth 2.0 clients are shown.
+    pub show_client_logos: bool,
 }
 
 impl Object for SiteFeatures {
@@ -49,7 +49,7 @@ impl Object for SiteFeatures {
             "account_recovery" => Some(Value::from(self.account_recovery)),
             "login_with_email_allowed" => Some(Value::from(self.login_with_email_allowed)),
             "minimum_password_complexity" => Some(Value::from(self.minimum_password_complexity)),
-            "hide_client_logos" => Some(Value::from(self.hide_client_logos)),
+            "show_client_logos" => Some(Value::from(self.show_client_logos)),
             _ => None,
         }
     }
@@ -62,7 +62,7 @@ impl Object for SiteFeatures {
             "account_recovery",
             "login_with_email_allowed",
             "minimum_password_complexity",
-            "hide_client_logos",
+            "show_client_logos",
         ])
     }
 }

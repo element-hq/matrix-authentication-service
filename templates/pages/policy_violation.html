@@ -43,7 +43,7 @@ Please see LICENSE files in the repository root for full details.
 
   <main class="flex flex-col gap-10">
     <div class="flex items-center justify-center gap-4">
-      {% if client.logo_uri and not features.hide_client_logos %}
+      {% if client.logo_uri and features.show_client_logos %}
       <img class="consent-client-icon image" referrerpolicy="no-referrer" src="{{ client.logo_uri }}" />
       {% else %}
       <div class="consent-client-icon generic">
