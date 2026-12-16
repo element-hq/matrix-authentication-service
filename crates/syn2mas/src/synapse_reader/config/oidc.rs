@@ -168,8 +168,8 @@ pub struct OidcProvider {
     #[serde(default)]
     user_profile_method: UserProfileMethod,
 
-    // Unsupported, we want to shout about it
-    attribute_requirements: Option<serde_json::Value>,
+    #[serde(default)]
+    attribute_requirements: Vec<mas_config::UpstreamOAuth2AttributeRequirement>,
 
     // Unsupported, we want to shout about it
     #[serde(default = "default_true")]
@@ -210,10 +210,6 @@ impl OidcProvider {
 
         if self.client_secret_jwt_key.is_some() {
             warn!("The `client_secret_jwt_key` option is not supported, ignoring.");
-        }
-
-        if self.attribute_requirements.is_some() {
-            warn!("The `attribute_requirements` option is not supported, ignoring.");
         }
 
         if self.id_token_signing_alg_values_supported.is_some() {
@@ -346,11 +342,44 @@ impl OidcProvider {
             jwks_uri: self.jwks_uri,
             response_mode,
             claims_imports,
-            attribute_requirements: Vec::new(),
+            attribute_requirements: self.attribute_requirements,
             additional_authorization_parameters,
             forward_login_hint: self.forward_login_hint,
             on_backchannel_logout,
             registration_token_required: false,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rand::SeedableRng as _;
+    use serde_json::json;
+
+    use super::OidcProvider;
+
+    #[test]
+    fn migrate_attribute_requirements() {
+        let requirements = json!([
+            {"attribute": "groups", "value": "matrix-users"},
+            {"attribute": "department", "one_of": ["engineering", "support"]},
+            {"attribute": "picture"},
+            {"attribute": "role", "value": "owner", "one_of": ["admin"]},
+        ]);
+        for configured in [None, Some(json!([])), Some(requirements)] {
+            let mut input = json!({"issuer": "https://idp.example/", "client_id": "mas"});
+            if let Some(requirements) = &configured {
+                input["attribute_requirements"] = requirements.clone();
+            }
+            let provider: OidcProvider = serde_json::from_value(input).unwrap();
+            let mut rng = rand_chacha::ChaChaRng::seed_from_u64(42);
+            let config = provider
+                .into_mas_config(&mut rng, chrono::DateTime::UNIX_EPOCH)
+                .unwrap();
+            assert_eq!(
+                serde_json::to_value(&config.attribute_requirements).unwrap(),
+                configured.unwrap_or(json!([]))
+            );
+        }
     }
 }
