@@ -1,3 +1,4 @@
+// Copyright 2025, 2026 Element Creations Ltd.
 // Copyright 2024, 2025 New Vector Ltd.
 // Copyright 2023, 2024 The Matrix.org Foundation C.I.C.
 //
@@ -15,6 +16,11 @@ use crate::ConfigurationSection;
 
 fn default_true() -> bool {
     true
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref)]
+fn is_default_true(value: &bool) -> bool {
+    *value == default_true()
 }
 
 fn default_false() -> bool {
@@ -94,6 +100,18 @@ pub struct ExperimentalConfig {
     /// Disabled by default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session_limit: Option<SessionLimitConfig>,
+
+    /// Whether to show the logos advertised by OAuth 2.0 clients. When `false`,
+    /// the consent pages show a generic icon, the account page shows no logo,
+    /// and the `Content-Security-Policy` no longer allows images from any
+    /// `https:` origin.
+    ///
+    /// This is a stop-gap solution. See
+    /// <https://github.com/element-hq/matrix-authentication-service/issues/6278>
+    ///
+    /// Defaults to `true`.
+    #[serde(default = "default_true", skip_serializing_if = "is_default_true")]
+    pub show_client_logos: bool,
 }
 
 impl Default for ExperimentalConfig {
@@ -104,6 +122,7 @@ impl Default for ExperimentalConfig {
             inactive_session_expiration: None,
             plan_management_iframe_uri: None,
             session_limit: None,
+            show_client_logos: default_true(),
         }
     }
 }
@@ -115,6 +134,7 @@ impl ExperimentalConfig {
             && self.inactive_session_expiration.is_none()
             && self.plan_management_iframe_uri.is_none()
             && self.session_limit.is_none()
+            && is_default_true(&self.show_client_logos)
     }
 }
 

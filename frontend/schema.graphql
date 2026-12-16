@@ -1000,7 +1000,8 @@ type Oauth2Client implements Node {
   """
   clientUri: Url
   """
-  Logo URI advertised by the client.
+  Logo URI advertised by the client. Always null if the server is
+  configured not to show client logos.
   """
   logoUri: Url
   """

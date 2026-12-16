@@ -1,4 +1,5 @@
 {#
+Copyright 2025, 2026 Element Creations Ltd.
 Copyright 2024, 2025 New Vector Ltd.
 Copyright 2022-2024 The Matrix.org Foundation C.I.C.
 
@@ -21,7 +22,7 @@ Please see LICENSE files in the repository root for full details.
 
   <header class="page-heading">
     <div class="flex justify-center">
-      {% if client.logo_uri %}
+      {% if client.logo_uri and features.show_client_logos %}
       <img class="consent-client-icon image" referrerpolicy="no-referrer" src="{{ client.logo_uri }}" />
       {% else %}
       <div class="consent-client-icon generic">
