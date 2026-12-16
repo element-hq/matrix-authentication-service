@@ -8,30 +8,27 @@ use std::sync::Arc;
 
 use axum::{
     extract::{Form, State},
-    response::{Html, IntoResponse, Redirect, Response},
+    response::{Html, IntoResponse, Response},
 };
 use axum_extra::{extract::Query, typed_header::TypedHeader};
 use hyper::{StatusCode, header::CONTENT_SECURITY_POLICY};
 use mas_axum_utils::{
-    GenericError, InternalError, SessionInfoExt,
+    InternalError, SessionInfoExt,
     cookies::CookieJar,
     csrf::{CsrfExt as _, ProtectedForm},
 };
-use mas_data_model::{BoxClock, BoxRng, SiteConfig, UpstreamOAuthProvider};
+use mas_data_model::{BoxClock, BoxRng, SiteConfig};
 use mas_matrix::HomeserverConnection;
 use mas_policy::Policy;
 use mas_router::{Register, UpstreamOAuth2Authorize, UrlBuilder};
 use mas_storage::{BoxRepository, upstream_oauth2::UpstreamOAuthProviderRepository};
 use mas_templates::{RegisterContext, RegisterFormField, TemplateContext, Templates, ToFormState};
 use serde::{Deserialize, Serialize};
-use thiserror::Error;
-use ulid::Ulid;
 
 use super::shared::OptionalPostAuthAction;
 use crate::{
-    BoundActivityTracker, Limiter, MetadataCache, PreferredLanguage, RequesterFingerprint,
+    BoundActivityTracker, Limiter, PreferredLanguage, RequesterFingerprint,
     captcha::Form as CaptchaForm, csp, passwords::PasswordManager,
-    upstream_oauth2::authorize::start_authorization,
 };
 
 mod cookie;
@@ -39,11 +36,6 @@ pub(crate) mod password;
 pub(crate) mod steps;
 
 pub use self::cookie::UserRegistrationSessions as UserRegistrationSessionsCookie;
-
-/// The form was submitted with a provider which doesn't exist or isn't enabled
-#[derive(Debug, Error)]
-#[error("Upstream OAuth 2.0 provider not found")]
-struct ProviderNotFound;
 
 #[tracing::instrument(name = "handlers.views.register.get", skip_all)]
 pub(crate) async fn get(
@@ -110,13 +102,8 @@ pub(crate) async fn get(
         .into_response())
 }
 
-/// A localpart longer than this can never become an MXID (`@` + localpart +
-/// `:` + server name is capped at 255 bytes), so there is no point carrying it
-/// any further. The real limit is enforced by the register policy.
-const MAX_USERNAME_LENGTH: usize = 255;
-
-/// Every field defaults: the provider buttons submit this same form, and the
-/// SSO-only page renders none of them.
+/// Every field defaults, as the form renders some of them only when the
+/// configuration asks for them.
 #[derive(Debug, Deserialize, Serialize)]
 pub(crate) struct RegisterForm {
     #[serde(default)]
@@ -133,11 +120,6 @@ pub(crate) struct RegisterForm {
 
     #[serde(default)]
     accept_terms: String,
-
-    /// Which upstream provider the user chose, if any: each provider has its
-    /// own submit button
-    #[serde(default, skip_serializing)]
-    provider: Option<String>,
 
     #[serde(flatten, skip_serializing)]
     captcha: CaptchaForm,
@@ -159,10 +141,10 @@ pub(crate) async fn post(
     State(url_builder): State<UrlBuilder>,
     State(site_config): State<SiteConfig>,
     State(homeserver): State<Arc<dyn HomeserverConnection>>,
-    (State(http_client), State(metadata_cache)): (State<reqwest::Client>, State<MetadataCache>),
+    State(http_client): State<reqwest::Client>,
     (State(limiter), requester): (State<Limiter>, RequesterFingerprint),
     mut policy: Policy,
-    mut repo: BoxRepository,
+    repo: BoxRepository,
     (user_agent, activity_tracker): (
         Option<TypedHeader<headers::UserAgent>>,
         BoundActivityTracker,
@@ -171,6 +153,10 @@ pub(crate) async fn post(
     cookie_jar: CookieJar,
     Form(form): Form<ProtectedForm<RegisterForm>>,
 ) -> Result<Response, InternalError> {
+    if !site_config.password_registration_enabled {
+        return Ok(StatusCode::METHOD_NOT_ALLOWED.into_response());
+    }
+
     let user_agent = user_agent.map(|ua| ua.as_str().to_owned());
 
     let Ok(mut form) = cookie_jar.verify_form(&clock, form) else {
@@ -183,53 +169,6 @@ pub(crate) async fn post(
     // Matrix localparts are lowercase, so a stray capital or surrounding space
     // isn't worth an error
     form.username = form.username.trim().to_lowercase();
-
-    // Carry the username along so we can prefill it if the user gets to pick
-    // one when they come back
-    if let Some(provider_id) = &form.provider {
-        let provider = match provider_id.parse::<Ulid>() {
-            Ok(provider_id) => repo
-                .upstream_oauth_provider()
-                .lookup(provider_id)
-                .await?
-                .filter(UpstreamOAuthProvider::enabled),
-            Err(_) => None,
-        };
-
-        let Some(provider) = provider else {
-            return Ok(GenericError::new(StatusCode::NOT_FOUND, ProviderNotFound).into_response());
-        };
-
-        // The username is carried in a cookie, so its size has to be bounded
-        let username = if form.username.len() <= MAX_USERNAME_LENGTH {
-            form.username.as_str()
-        } else {
-            ""
-        };
-        let carried_username = (!username.is_empty()).then(|| username.to_owned());
-
-        let (cookie_jar, url) = start_authorization(
-            &mut rng,
-            &clock,
-            &metadata_cache,
-            &http_client,
-            &url_builder,
-            &mut repo,
-            cookie_jar,
-            &provider,
-            query.post_auth_action,
-            carried_username,
-        )
-        .await?;
-
-        repo.save().await?;
-
-        return Ok((cookie_jar, Redirect::to(url.as_str())).into_response());
-    }
-
-    if !site_config.password_registration_enabled {
-        return Ok(StatusCode::METHOD_NOT_ALLOWED.into_response());
-    }
 
     self::password::register(
         &mut rng,
@@ -275,7 +214,6 @@ mod tests {
     use sqlx::PgPool;
     use ulid::Ulid;
 
-    use super::MAX_USERNAME_LENGTH;
     use crate::{
         SiteConfig,
         test_utils::{
@@ -489,8 +427,8 @@ mod tests {
         assert_eq!(
             json_attribute(&body, "data-providers"),
             serde_json::json!([
-                {"name": "Upstream Ltd.", "brand": null, "id": first.to_string()},
-                {"name": "Upstream Ltd.", "brand": null, "id": second.to_string()},
+                {"name": "Upstream Ltd.", "brand": null, "href": format!("/upstream/authorize/{first}")},
+                {"name": "Upstream Ltd.", "brand": null, "href": format!("/upstream/authorize/{second}")},
             ])
         );
         assert_eq!(
@@ -519,7 +457,7 @@ mod tests {
             serde_json::json!([{
                 "name": "Upstream Ltd.",
                 "brand": null,
-                "id": provider_id.to_string(),
+                "href": format!("/upstream/authorize/{provider_id}"),
             }])
         );
 
@@ -543,7 +481,7 @@ mod tests {
             serde_json::json!([{
                 "name": "Upstream Ltd.",
                 "brand": null,
-                "id": provider_id.to_string(),
+                "href": format!("/upstream/authorize/{provider_id}"),
             }])
         );
     }
@@ -599,40 +537,39 @@ mod tests {
         response.assert_status(StatusCode::METHOD_NOT_ALLOWED);
     }
 
-    /// Submitting the form with a provider starts an upstream authorization
-    /// flow, carrying the username and the post-auth action along in the cookie
+    /// A provider link starts an upstream authorization flow, carrying the
+    /// post-auth action along in the cookie
     #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
-    async fn test_post_with_provider(pool: PgPool) {
+    async fn test_provider_link(pool: PgPool) {
         setup();
         let state = TestState::from_pool(pool).await.unwrap();
         let cookies = CookieHelper::new();
 
         let provider_id = provider(&state).await;
-        let (csrf_token, body) = render_page(&state, &cookies).await;
-
-        // The island renders the provider as a submit button of the form
-        assert_eq!(
-            json_attribute(&body, "data-providers"),
-            serde_json::json!([{
-                "name": "Upstream Ltd.",
-                "brand": null,
-                "id": provider_id.to_string(),
-            }])
-        );
-
         let grant = Ulid::from_datetime_with_rng(state.clock.now(), &mut state.rng());
         let request = cookies.with_cookies(
-            Request::post(format!(
+            Request::get(format!(
                 "/register?kind=continue_authorization_grant&id={grant}"
             ))
-            .form(serde_json::json!({
-                "csrf": csrf_token,
-                "username": "alice",
-                "provider": provider_id.to_string(),
-            })),
+            .empty(),
         );
         let response = state.request(request).await;
-        response.assert_status(StatusCode::SEE_OTHER);
+        cookies.save_cookies(&response);
+        response.assert_status(StatusCode::OK);
+        let href = json_attribute(response.body(), "data-providers")[0]["href"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert_eq!(
+            href,
+            format!(
+                "/upstream/authorize/{provider_id}?kind=continue_authorization_grant&id={grant}"
+            )
+        );
+
+        let request = cookies.with_cookies(Request::get(&href).empty());
+        let response = state.request(request).await;
+        response.assert_status(StatusCode::TEMPORARY_REDIRECT);
 
         let location = response.headers().get(LOCATION).unwrap().to_str().unwrap();
         assert!(
@@ -642,7 +579,6 @@ mod tests {
 
         let sessions = upstream_sessions(&state, &response)
             .expect("the upstream sessions cookie should be set");
-        assert_eq!(sessions[0]["username"], "alice");
         assert_eq!(
             sessions[0]["post_auth_action"],
             serde_json::json!({
@@ -663,89 +599,26 @@ mod tests {
         assert_eq!(session.provider_id, provider_id);
     }
 
-    /// A form submitted with an invalid CSRF token starts nothing and sends the
-    /// user back to a freshly rendered page
+    /// A form submitted with an invalid CSRF token sends the user back to a
+    /// freshly rendered page
     #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
     async fn test_post_invalid_csrf(pool: PgPool) {
         setup();
         let state = TestState::from_pool(pool).await.unwrap();
         let cookies = CookieHelper::new();
 
-        let provider_id = provider(&state).await;
         let (csrf_token, _body) = render_page(&state, &cookies).await;
 
         let request = cookies.with_cookies(Request::post("/register").form(serde_json::json!({
             "csrf": format!("{csrf_token}invalid"),
             "username": "alice",
-            "provider": provider_id.to_string(),
-        })));
-        let response = state.request(request).await;
-        response.assert_status(StatusCode::SEE_OTHER);
-        response.assert_header_value(LOCATION, "/register");
-        assert!(upstream_sessions(&state, &response).is_none());
-    }
-
-    /// A username too long to ever become an MXID is dropped instead of being
-    /// carried in the cookie
-    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
-    async fn test_post_with_overlong_username(pool: PgPool) {
-        setup();
-        let state = TestState::from_pool(pool).await.unwrap();
-        let cookies = CookieHelper::new();
-
-        let provider_id = provider(&state).await;
-        let (csrf_token, _body) = render_page(&state, &cookies).await;
-
-        let username = "a".repeat(MAX_USERNAME_LENGTH + 1);
-        let request = cookies.with_cookies(Request::post("/register").form(serde_json::json!({
-            "csrf": csrf_token,
-            "username": username,
-            "provider": provider_id.to_string(),
-        })));
-        let response = state.request(request).await;
-        response.assert_status(StatusCode::SEE_OTHER);
-
-        let sessions = upstream_sessions(&state, &response)
-            .expect("the upstream sessions cookie should be set");
-        assert!(sessions[0].get("username").is_none());
-
-        // Password registration keeps the overlong username, and the policy rejects it
-        let request = cookies.with_cookies(Request::post("/register").form(serde_json::json!({
-            "csrf": csrf_token,
-            "username": username,
-            "email": "john@example.com",
+            "email": "alice@example.com",
             "password": "correcthorsebatterystaple",
             "password_confirm": "correcthorsebatterystaple",
             "accept_terms": "on",
         })));
         let response = state.request(request).await;
-        response.assert_status(StatusCode::OK);
-        assert_eq!(
-            json_attribute(response.body(), "data-form")["fields"]["username"]["errors"][0]["code"],
-            serde_json::json!("username-too-long")
-        );
-    }
-
-    /// Submitting a provider which doesn't exist gives a 404
-    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
-    async fn test_post_with_unknown_provider(pool: PgPool) {
-        setup();
-        let state = TestState::from_pool(pool).await.unwrap();
-        let cookies = CookieHelper::new();
-
-        provider(&state).await;
-        let (csrf_token, _body) = render_page(&state, &cookies).await;
-
-        let unknown = Ulid::from_datetime_with_rng(state.clock.now(), &mut state.rng());
-        for provider in [unknown.to_string(), "not-a-ulid".to_owned()] {
-            let request =
-                cookies.with_cookies(Request::post("/register").form(serde_json::json!({
-                    "csrf": csrf_token,
-                    "username": "alice",
-                    "provider": provider,
-                })));
-            let response = state.request(request).await;
-            response.assert_status(StatusCode::NOT_FOUND);
-        }
+        response.assert_status(StatusCode::SEE_OTHER);
+        response.assert_header_value(LOCATION, "/register");
     }
 }
