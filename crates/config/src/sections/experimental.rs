@@ -106,6 +106,9 @@ pub struct ExperimentalConfig {
     /// and the `Content-Security-Policy` no longer allows images from any
     /// `https:` origin.
     ///
+    /// This is a stop-gap solution. See
+    /// <https://github.com/element-hq/matrix-authentication-service/issues/6278>
+    ///
     /// Defaults to `true`.
     #[serde(default = "default_true", skip_serializing_if = "is_default_true")]
     pub show_client_logos: bool,

@@ -1116,5 +1116,7 @@ experimental:
   # `Content-Security-Policy` no longer allows images from any `https:` origin.
   # Custom templates should check `features.show_client_logos` before showing
   # `client.logo_uri`. Defaults to `true`.
+  # This is a stop-gap solution. See
+  # https://github.com/element-hq/matrix-authentication-service/issues/6278
   #show_client_logos: true
 ```
