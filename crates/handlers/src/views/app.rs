@@ -136,7 +136,7 @@ mod test {
 
     use crate::test_utils::{
         CookieHelper, RequestBuilderExt, ResponseExt, TestState, add_upstream_oauth_provider,
-        setup, test_site_config,
+        csp_directive, setup, test_site_config,
     };
 
     /// Request the account page with the session of a new user.
@@ -191,10 +191,9 @@ mod test {
         .unwrap();
 
         let response = account_page(&state).await;
-        // `img-src` has no `https:` source
-        insta::assert_snapshot!(
-            response.headers()[CONTENT_SECURITY_POLICY].to_str().unwrap(),
-            @"default-src 'none'; script-src 'self'; style-src 'self' 'sha256-YIjArHm2rkb5J7hX9lUM1bnQ3Kp61MTfluMGkuyKwDw=' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+        assert_eq!(
+            csp_directive(&response.headers()[CONTENT_SECURITY_POLICY], "img-src"),
+            Some("'self' data:")
         );
     }
 
