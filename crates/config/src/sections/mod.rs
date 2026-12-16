@@ -55,6 +55,7 @@ pub use self::{
     },
     templates::TemplatesConfig,
     upstream_oauth2::{
+        AttributeRequirement as UpstreamOAuth2AttributeRequirement,
         ClaimsImports as UpstreamOAuth2ClaimsImports, DiscoveryMode as UpstreamOAuth2DiscoveryMode,
         EmailImportPreference as UpstreamOAuth2EmailImportPreference,
         ImportAction as UpstreamOAuth2ImportAction,

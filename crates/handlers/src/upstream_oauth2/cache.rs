@@ -414,6 +414,7 @@ mod tests {
             brand_name: None,
             discovery_mode: UpstreamOAuthProviderDiscoveryMode::Insecure,
             pkce_mode: UpstreamOAuthProviderPkceMode::Auto,
+            attribute_requirements: Vec::new(),
             fetch_userinfo: false,
             userinfo_signed_response_alg: None,
             jwks_uri_override: None,

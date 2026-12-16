@@ -11,6 +11,7 @@ mod session;
 pub use self::{
     link::UpstreamOAuthLink,
     provider::{
+        AttributeRequirement as UpstreamOAuthProviderAttributeRequirement,
         ClaimsImports as UpstreamOAuthProviderClaimsImports,
         DiscoveryMode as UpstreamOAuthProviderDiscoveryMode,
         ImportAction as UpstreamOAuthProviderImportAction,

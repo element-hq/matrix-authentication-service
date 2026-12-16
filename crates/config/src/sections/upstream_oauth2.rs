@@ -508,6 +508,26 @@ impl OnBackchannelLogout {
     }
 }
 
+/// A requirement on a top-level claim returned by the upstream provider.
+///
+/// String values are matched exactly and case-sensitively. For array claims,
+/// any element may match. If both `value` and `one_of` are supplied, either
+/// may match. If neither is supplied, the claim only needs to exist.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AttributeRequirement {
+    /// The name of the claim. Dots are literal, not a path into nested claims.
+    pub attribute: String,
+
+    /// An accepted string value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+
+    /// Alternative accepted string values. An empty list matches no values.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub one_of: Option<Vec<String>>,
+}
+
 /// Configuration for one upstream OAuth 2 provider.
 #[serde_as]
 #[skip_serializing_none]
@@ -675,6 +695,12 @@ pub struct Provider {
     #[serde(default, skip_serializing_if = "ClaimsImports::is_default")]
     pub claims_imports: ClaimsImports,
 
+    /// Requirements that must all pass before login, registration or account
+    /// linking. Checked against UserInfo when `fetch_userinfo` is enabled,
+    /// otherwise against verified ID-token claims. Defaults to no requirements.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attribute_requirements: Vec<AttributeRequirement>,
+
     /// Additional parameters to include in the authorization request.
     ///
     /// Each value is a [`MiniJinja`] template. The template context
@@ -779,6 +805,22 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn invalid_attribute_requirements() {
+        for invalid in [
+            serde_json::json!({"value": "admin"}),
+            serde_json::json!({"attribute": "groups", "value": true}),
+            serde_json::json!({"attribute": "groups", "one_of": "admin"}),
+            serde_json::json!({"attribute": "groups", "one_of": [1]}),
+            serde_json::json!({"attribute": "groups", "values": ["admin"]}),
+        ] {
+            assert!(
+                serde_json::from_value::<AttributeRequirement>(invalid.clone()).is_err(),
+                "{invalid}"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn load_config() {
         task::spawn_blocking(|| {
@@ -793,6 +835,12 @@ mod tests {
                             token_endpoint_auth_method: none
 
                           - id: 01GFWR32NCQ12B8Z0J8CPXRRB6
+                            attribute_requirements:
+                              - attribute: groups
+                                value: matrix-users
+                              - attribute: department
+                                one_of: [engineering, support]
+                              - attribute: picture
                             client_id: upstream-oauth2
                             client_secret_file: secret
                             token_endpoint_auth_method: client_secret_basic
@@ -834,6 +882,12 @@ mod tests {
                     .extract_inner::<UpstreamOAuth2Config>("upstream_oauth2")?;
 
                 assert_eq!(config.providers.len(), 5);
+                assert_eq!(config.providers[0].attribute_requirements, []);
+                assert_eq!(config.providers[1].attribute_requirements, vec![
+                    AttributeRequirement { attribute: "groups".to_owned(), value: Some("matrix-users".to_owned()), one_of: None },
+                    AttributeRequirement { attribute: "department".to_owned(), value: None, one_of: Some(vec!["engineering".to_owned(), "support".to_owned()]) },
+                    AttributeRequirement { attribute: "picture".to_owned(), value: None, one_of: None },
+                ]);
 
                 assert_eq!(
                     config.providers[1].id,

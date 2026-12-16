@@ -41,6 +41,83 @@ mod tests {
     use crate::PgRepository;
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn test_provider_attribute_requirements(pool: PgPool) {
+        let mut rng = rand_chacha::ChaChaRng::seed_from_u64(42);
+        let clock = MockClock::default();
+        let mut repo = PgRepository::from_pool(&pool).await.unwrap();
+        let params = |attribute_requirements| UpstreamOAuthProviderParams {
+            issuer: Some("https://example.com/".to_owned()),
+            human_name: None,
+            brand_name: None,
+            scope: Scope::from_iter([OPENID]),
+            token_endpoint_auth_method: UpstreamOAuthProviderTokenAuthMethod::None,
+            id_token_signed_response_alg: JsonWebSignatureAlg::Rs256,
+            attribute_requirements,
+            fetch_userinfo: false,
+            userinfo_signed_response_alg: None,
+            token_endpoint_signing_alg: None,
+            client_id: "client-id".to_owned(),
+            encrypted_client_secret: None,
+            claims_imports: UpstreamOAuthProviderClaimsImports::default(),
+            token_endpoint_override: None,
+            authorization_endpoint_override: None,
+            userinfo_endpoint_override: None,
+            jwks_uri_override: None,
+            discovery_mode: mas_data_model::UpstreamOAuthProviderDiscoveryMode::Oidc,
+            pkce_mode: mas_data_model::UpstreamOAuthProviderPkceMode::Auto,
+            response_mode: None,
+            additional_authorization_parameters: Vec::new(),
+            forward_login_hint: false,
+            ui_order: 0,
+            on_backchannel_logout: UpstreamOAuthProviderOnBackchannelLogout::DoNothing,
+            registration_token_required: false,
+        };
+        let requirements = vec![mas_data_model::UpstreamOAuthProviderAttributeRequirement {
+            attribute: "groups".to_owned(),
+            value: Some("admin".to_owned()),
+            one_of: Some(vec!["staff".to_owned()]),
+        }];
+        let provider = repo
+            .upstream_oauth_provider()
+            .add(&mut rng, &clock, params(requirements.clone()))
+            .await
+            .unwrap();
+        assert_eq!(provider.attribute_requirements, requirements);
+        assert_eq!(
+            repo.upstream_oauth_provider()
+                .lookup(provider.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .attribute_requirements,
+            requirements
+        );
+        for requirements in [Vec::new(), requirements] {
+            let updated = repo
+                .upstream_oauth_provider()
+                .upsert(&clock, provider.id, params(requirements.clone()))
+                .await
+                .unwrap();
+            assert_eq!(updated.attribute_requirements, requirements);
+            let fetched = repo
+                .upstream_oauth_provider()
+                .lookup(provider.id)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(fetched.attribute_requirements, requirements);
+            let all = repo.upstream_oauth_provider().all_enabled().await.unwrap();
+            assert_eq!(all[0].attribute_requirements, requirements);
+            let page = repo
+                .upstream_oauth_provider()
+                .list(UpstreamOAuthProviderFilter::new(), Pagination::first(10))
+                .await
+                .unwrap();
+            assert_eq!(page.edges[0].node.attribute_requirements, requirements);
+        }
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn test_repository(pool: PgPool) {
         let mut rng = rand_chacha::ChaChaRng::seed_from_u64(42);
         let clock = MockClock::default();
@@ -63,6 +140,7 @@ mod tests {
                     scope: Scope::from_iter([OPENID]),
                     token_endpoint_auth_method: UpstreamOAuthProviderTokenAuthMethod::None,
                     id_token_signed_response_alg: JsonWebSignatureAlg::Rs256,
+                    attribute_requirements: Vec::new(),
                     fetch_userinfo: false,
                     userinfo_signed_response_alg: None,
                     token_endpoint_signing_alg: None,
@@ -383,6 +461,7 @@ mod tests {
                         brand_name: None,
                         scope: scope.clone(),
                         token_endpoint_auth_method: UpstreamOAuthProviderTokenAuthMethod::None,
+                        attribute_requirements: Vec::new(),
                         fetch_userinfo: false,
                         userinfo_signed_response_alg: None,
                         token_endpoint_signing_alg: None,
@@ -523,6 +602,7 @@ mod tests {
                     scope,
                     token_endpoint_auth_method: UpstreamOAuthProviderTokenAuthMethod::None,
                     id_token_signed_response_alg: JsonWebSignatureAlg::Rs256,
+                    attribute_requirements: Vec::new(),
                     fetch_userinfo: false,
                     userinfo_signed_response_alg: None,
                     token_endpoint_signing_alg: None,

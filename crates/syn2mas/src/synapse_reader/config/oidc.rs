@@ -346,6 +346,7 @@ impl OidcProvider {
             jwks_uri: self.jwks_uri,
             response_mode,
             claims_imports,
+            attribute_requirements: Vec::new(),
             additional_authorization_parameters,
             forward_login_hint: self.forward_login_hint,
             on_backchannel_logout,
