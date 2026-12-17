@@ -91,7 +91,6 @@ pub(crate) async fn start_authorization(
     cookie_jar: CookieJar,
     provider: &UpstreamOAuthProvider,
     post_auth_action: Option<PostAuthAction>,
-    username: Option<String>,
 ) -> Result<(CookieJar, Url), StartAuthorizationError> {
     // Load the session info from the cookie jar. We use this to know whether
     // the browser recently signed out, which we expose to the
@@ -194,13 +193,7 @@ pub(crate) async fn start_authorization(
         .await?;
 
     let cookie_jar = UpstreamSessionsCookie::load(&cookie_jar)
-        .add(
-            session.id,
-            provider.id,
-            data.state,
-            post_auth_action,
-            username,
-        )
+        .add(session.id, provider.id, data.state, post_auth_action)
         .save(cookie_jar, clock);
 
     Ok((cookie_jar, url))
@@ -239,7 +232,6 @@ pub(crate) async fn get(
         cookie_jar,
         &provider,
         query.post_auth_action,
-        None,
     )
     .await?;
 
@@ -499,6 +491,17 @@ mod tests {
             .to_str()
             .unwrap()
             .to_owned()
+    }
+
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_unknown_provider(pool: PgPool) {
+        setup();
+        let state = TestState::from_pool(pool).await.unwrap();
+
+        let unknown = Ulid::from_datetime_with_rng(state.clock.now(), &mut state.rng());
+        let path = mas_router::UpstreamOAuth2Authorize::new(unknown).path_and_query();
+        let response = state.request(Request::get(path.as_ref()).empty()).await;
+        response.assert_status(StatusCode::NOT_FOUND);
     }
 
     /// End-to-end: after signing out, the upstream authorize redirect should

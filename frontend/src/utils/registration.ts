@@ -25,8 +25,8 @@ export const providerSchema = v.object({
   name: v.string(),
   /** Raw `brand_name`; only the brands we have a logo for get an icon */
   brand: v.nullable(v.string()),
-  /** Submitted back as the `provider` field of the form */
-  id: v.string(),
+  /** Starts the upstream flow, carrying the post-auth action */
+  href: v.string(),
 });
 
 export type FieldState = v.InferOutput<typeof fieldStateSchema>;
