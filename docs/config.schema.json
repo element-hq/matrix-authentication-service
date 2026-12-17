@@ -2949,6 +2949,10 @@
               "type": "null"
             }
           ]
+        },
+        "show_client_logos": {
+          "description": "Whether to show the logos advertised by OAuth 2.0 clients. When `false`,\nthe consent pages show a generic icon, the account page shows no logo,\nand the `Content-Security-Policy` no longer allows images from any\n`https:` origin.\n\nThis is a stop-gap solution. See\n<https://github.com/element-hq/matrix-authentication-service/issues/6278>\n\nDefaults to `true`.",
+          "type": "boolean"
         }
       }
     },

@@ -34,7 +34,7 @@ use hyper::{
     StatusCode, Version,
     header::{
         ACCEPT, ACCEPT_LANGUAGE, AUTHORIZATION, CONTENT_LANGUAGE, CONTENT_LENGTH, CONTENT_TYPE,
-        X_FRAME_OPTIONS,
+        X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
     },
 };
 use mas_axum_utils::{InternalError, cookies::CookieJar};
@@ -70,6 +70,7 @@ mod captcha;
 #[cfg(test)]
 mod cleanup_tests;
 mod client_ip;
+mod csp;
 mod preferred_language;
 mod rate_limit;
 mod session;
@@ -501,7 +502,7 @@ fn recover_error(
 /// # Errors
 ///
 /// Returns an error if the template rendering fails.
-pub async fn fallback(
+async fn fallback(
     State(templates): State<Templates>,
     OriginalUri(uri): OriginalUri,
     method: Method,
@@ -514,4 +515,23 @@ pub async fn fallback(
     let res = templates.render_not_found(&ctx)?;
 
     Ok((StatusCode::NOT_FOUND, Html(res)))
+}
+
+/// Register the 404 fallback and the default security headers on a fully
+/// assembled router. Headers already set by an inner router or handler win.
+pub fn finish_router<S>(router: Router<S>, state: &S) -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    Templates: FromRef<S>,
+    SiteConfig: FromRef<S>,
+    PreferredLanguage: FromRequestParts<S>,
+{
+    let csp_layer = csp::default_layer(&SiteConfig::from_ref(state));
+    router
+        .fallback(fallback)
+        .layer(csp_layer)
+        .layer(SetResponseHeaderLayer::if_not_present(
+            X_CONTENT_TYPE_OPTIONS,
+            http::HeaderValue::from_static("nosniff"),
+        ))
 }
