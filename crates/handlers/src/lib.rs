@@ -139,10 +139,7 @@ where
     RequesterFingerprint: FromRequestParts<S>,
 {
     Router::new()
-        .route(
-            mas_router::GraphQL::route(),
-            get(self::graphql::get).post(self::graphql::post),
-        )
+        .route(mas_router::GraphQL::route(), post(self::graphql::post))
         // Pass the undocumented_oauth2_access parameter through the request extension, as it is
         // per-listener
         .layer(Extension(ExtraRouterParameters {

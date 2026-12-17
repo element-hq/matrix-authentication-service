@@ -106,7 +106,8 @@ impl IntoResponse for RouteError {
             // return an `invalid_client_metadata` error.
             Self::InvalidClientMetadata(
                 ClientMetadataVerificationError::MissingRedirectUris
-                | ClientMetadataVerificationError::RedirectUriWithFragment(_),
+                | ClientMetadataVerificationError::RedirectUriWithFragment(_)
+                | ClientMetadataVerificationError::RedirectUriPrivateUseSchemeWithoutPeriod(_),
             ) => (
                 StatusCode::BAD_REQUEST,
                 Json(ClientError::from(ClientErrorCode::InvalidRedirectUri)),
@@ -458,6 +459,19 @@ mod tests {
                 "application_type": "web",
                 "client_uri": "https://example.com/",
                 "redirect_uris": ["http://this-is-insecure.com/"],
+            }));
+
+        let response = state.request(request).await;
+        response.assert_status(StatusCode::BAD_REQUEST);
+        let response: ClientError = response.json();
+        assert_eq!(response.error, ClientErrorCode::InvalidRedirectUri);
+
+        let request =
+            Request::post(mas_router::OAuth2RegistrationEndpoint::PATH).json(serde_json::json!({
+                "application_type": "native",
+                "client_uri": "https://javascript/",
+                "redirect_uris": ["javascript:/callback"],
+                "token_endpoint_auth_method": "none",
             }));
 
         let response = state.request(request).await;
