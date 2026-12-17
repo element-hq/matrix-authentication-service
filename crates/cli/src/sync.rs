@@ -331,6 +331,17 @@ pub async fn config_sync(
                         jwks_uri_override: provider.jwks_uri,
                         discovery_mode,
                         pkce_mode,
+                        attribute_requirements: provider
+                            .attribute_requirements
+                            .into_iter()
+                            .map(|requirement| {
+                                mas_data_model::UpstreamOAuthProviderAttributeRequirement {
+                                    attribute: requirement.attribute,
+                                    value: requirement.value,
+                                    one_of: requirement.one_of,
+                                }
+                            })
+                            .collect(),
                         fetch_userinfo: provider.fetch_userinfo,
                         userinfo_signed_response_alg: provider.userinfo_signed_response_alg,
                         response_mode,

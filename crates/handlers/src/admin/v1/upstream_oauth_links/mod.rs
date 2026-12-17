@@ -35,6 +35,7 @@ mod test_utils {
             token_endpoint_auth_method: UpstreamOAuthProviderTokenAuthMethod::ClientSecretBasic,
             token_endpoint_signing_alg: None,
             id_token_signed_response_alg: JsonWebSignatureAlg::Rs256,
+            attribute_requirements: Vec::new(),
             fetch_userinfo: false,
             userinfo_signed_response_alg: None,
             client_id: format!("client_{name}"),

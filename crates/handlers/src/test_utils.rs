@@ -197,6 +197,7 @@ pub(crate) async fn add_upstream_oauth_provider(
                 token_endpoint_auth_method: UpstreamOAuthProviderTokenAuthMethod::None,
                 token_endpoint_signing_alg: None,
                 id_token_signed_response_alg: JsonWebSignatureAlg::Rs256,
+                attribute_requirements: Vec::new(),
                 fetch_userinfo: false,
                 userinfo_signed_response_alg: None,
                 client_id: "client".to_owned(),

@@ -258,6 +258,42 @@ impl std::str::FromStr for OnBackchannelLogout {
 #[error("Invalid upstream OAuth 2.0 'on backchannel logout': {0}")]
 pub struct InvalidUpstreamOAuth2OnBackchannelLogout(String);
 
+/// A requirement on a top-level upstream claim.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttributeRequirement {
+    pub attribute: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub one_of: Option<Vec<String>>,
+}
+
+impl AttributeRequirement {
+    /// Check a claim's presence or exact string value, including array members.
+    #[must_use]
+    pub fn matches(&self, claims: &serde_json::Value) -> bool {
+        let Some(claim) = claims.get(&self.attribute) else {
+            return false;
+        };
+        if self.value.is_none() && self.one_of.is_none() {
+            return true;
+        }
+        let matches_value = |value: &serde_json::Value| {
+            value.as_str().is_some_and(|value| {
+                self.value.as_deref() == Some(value)
+                    || self
+                        .one_of
+                        .as_ref()
+                        .is_some_and(|values| values.iter().any(|v| v == value))
+            })
+        };
+        match claim {
+            serde_json::Value::Array(values) => values.iter().any(matches_value),
+            value => matches_value(value),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct UpstreamOAuthProvider {
     pub id: Ulid,
@@ -282,6 +318,7 @@ pub struct UpstreamOAuthProvider {
     pub created_at: DateTime<Utc>,
     pub disabled_at: Option<DateTime<Utc>>,
     pub claims_imports: ClaimsImports,
+    pub attribute_requirements: Vec<AttributeRequirement>,
     pub additional_authorization_parameters: Vec<(String, String)>,
     pub forward_login_hint: bool,
     pub on_backchannel_logout: OnBackchannelLogout,
@@ -433,4 +470,90 @@ pub enum OnConflict {
     /// Adds the upstream OAuth 2.0 identity link *only* if there is no existing
     /// link for this provider on the matching user
     Set,
+}
+
+#[cfg(test)]
+mod attribute_requirement_tests {
+    use serde_json::json;
+
+    use super::AttributeRequirement;
+
+    #[test]
+    fn exact_string_and_array_matches() {
+        let requirement = AttributeRequirement {
+            attribute: "groups".to_owned(),
+            value: Some("admin".to_owned()),
+            one_of: None,
+        };
+        for claim in [json!("admin"), json!(["user", "admin"])] {
+            assert!(requirement.matches(&json!({"groups": claim})));
+        }
+        for claim in [
+            json!("Admin"),
+            json!("superadmin"),
+            json!([]),
+            json!(null),
+            json!(true),
+            json!(123),
+            json!({"admin": true}),
+            json!([["admin"]]),
+        ] {
+            assert!(!requirement.matches(&json!({"groups": claim})), "{claim}");
+        }
+        assert!(!requirement.matches(&json!({})));
+    }
+
+    #[test]
+    fn alternatives_and_empty_list() {
+        let mut requirement = AttributeRequirement {
+            attribute: "groups".to_owned(),
+            value: None,
+            one_of: Some(vec!["admin".to_owned(), "staff".to_owned()]),
+        };
+        assert!(requirement.matches(&json!({"groups": "staff"})));
+        assert!(requirement.matches(&json!({"groups": [false, "user", "admin"]})));
+        assert!(!requirement.matches(&json!({"groups": "user"})));
+        assert!(!requirement.matches(&json!({"groups": null})));
+        requirement.one_of = Some(Vec::new());
+        assert!(!requirement.matches(&json!({"groups": "admin"})));
+        assert!(!requirement.matches(&json!({"groups": null})));
+        requirement.value = Some("user".to_owned());
+        assert!(requirement.matches(&json!({"groups": "user"})));
+        requirement.one_of = Some(vec!["admin".to_owned()]);
+        assert!(requirement.matches(&json!({"groups": "user"})));
+        assert!(requirement.matches(&json!({"groups": "admin"})));
+    }
+
+    #[test]
+    fn presence_includes_null_and_empty_values() {
+        let requirement = AttributeRequirement {
+            attribute: "picture".to_owned(),
+            value: None,
+            one_of: None,
+        };
+        for claim in [
+            json!(null),
+            json!(""),
+            json!([]),
+            json!({}),
+            json!(false),
+            json!(0),
+        ] {
+            assert!(requirement.matches(&json!({"picture": claim})));
+        }
+        assert!(!requirement.matches(&json!({})));
+        assert!(!requirement.matches(&json!(null)));
+    }
+
+    #[test]
+    fn no_type_coercion_or_nested_paths() {
+        let requirement = AttributeRequirement {
+            attribute: "org.role".to_owned(),
+            value: Some("1".to_owned()),
+            one_of: None,
+        };
+        assert!(requirement.matches(&json!({"org.role": "1"})));
+        assert!(!requirement.matches(&json!({"org.role": 1})));
+        assert!(!requirement.matches(&json!({"org": {"role": "1"}})));
+    }
 }

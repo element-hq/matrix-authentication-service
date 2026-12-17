@@ -154,6 +154,7 @@ pub enum UpstreamOAuthProviders {
     CreatedAt,
     DisabledAt,
     ClaimsImports,
+    AttributeRequirements,
     DiscoveryMode,
     PkceMode,
     ResponseMode,

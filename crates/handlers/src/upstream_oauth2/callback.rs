@@ -148,6 +148,9 @@ pub(crate) enum RouteError {
     #[error("Subject is empty")]
     EmptySubject,
 
+    #[error("You are not authorised to log in with this provider")]
+    AttributeRequirementsNotMet,
+
     #[error("Error from the provider: {error}")]
     ClientError {
         error: ClientErrorCode,
@@ -186,6 +189,9 @@ impl IntoResponse for RouteError {
     fn into_response(self) -> axum::response::Response {
         match self {
             Self::Internal(e) => InternalError::new(e).into_response(),
+            Self::AttributeRequirementsNotMet => {
+                GenericError::new(StatusCode::FORBIDDEN, self).into_response()
+            }
             e @ (Self::ProviderNotFound | Self::SessionNotFound) => {
                 GenericError::new(StatusCode::NOT_FOUND, e).into_response()
             }
@@ -449,6 +455,22 @@ pub(crate) async fn handler(
         None
     };
 
+    // Match Synapse's claim source selection: UserInfo when enabled, otherwise
+    // verified ID-token claims. Do not use the merged template context or
+    // untrusted callback parameters for access control.
+    let requirement_claims = if provider.fetch_userinfo {
+        userinfo.as_ref()
+    } else {
+        id_token_claims.as_ref()
+    };
+    if !provider
+        .attribute_requirements
+        .iter()
+        .all(|requirement| requirement_claims.is_some_and(|claims| requirement.matches(claims)))
+    {
+        return Err(RouteError::AttributeRequirementsNotMet);
+    }
+
     if let Some(userinfo) = userinfo.clone() {
         context = context.with_userinfo_claims(userinfo);
     }
@@ -536,7 +558,8 @@ mod tests {
     use chrono::Duration;
     use hyper::{Request, StatusCode, header::LOCATION};
     use mas_data_model::{
-        Clock, UlidExt, UpstreamOAuthProviderClaimsImports, UpstreamOAuthProviderDiscoveryMode,
+        Clock, UlidExt, UpstreamOAuthProviderAttributeRequirement,
+        UpstreamOAuthProviderClaimsImports, UpstreamOAuthProviderDiscoveryMode,
         UpstreamOAuthProviderOnBackchannelLogout, UpstreamOAuthProviderPkceMode,
         UpstreamOAuthProviderResponseMode, UpstreamOAuthProviderTokenAuthMethod,
     };
@@ -547,8 +570,13 @@ mod tests {
         jwt::{JsonWebSignatureHeader, Jwt},
     };
     use mas_router::Route;
-    use mas_storage::{RepositoryAccess, upstream_oauth2::UpstreamOAuthProviderParams};
+    use mas_storage::{
+        RepositoryAccess,
+        upstream_oauth2::{UpstreamOAuthLinkRepository, UpstreamOAuthProviderParams},
+        user::UserRepository,
+    };
     use oauth2_types::scope::{OPENID, Scope};
+    use serde_json::{Value, json};
     use sqlx::PgPool;
     use ulid::Ulid;
     use url::Url;
@@ -596,8 +624,153 @@ mod tests {
     /// doesn't send the session cookie with it.
     #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
     async fn test_form_post_sign_in(pool: PgPool) {
+        check_attributes(
+            pool,
+            vec![],
+            json!({}),
+            None,
+            false,
+            UpstreamOAuthProviderResponseMode::FormPost,
+            StatusCode::SEE_OTHER,
+        )
+        .await;
+    }
+
+    fn group_requirement() -> Vec<UpstreamOAuthProviderAttributeRequirement> {
+        vec![UpstreamOAuthProviderAttributeRequirement {
+            attribute: "groups".to_owned(),
+            value: Some("admin".to_owned()),
+            one_of: None,
+        }]
+    }
+
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_attribute_requirements_reject_registration(pool: PgPool) {
+        check_attributes(
+            pool,
+            group_requirement(),
+            json!({"groups": "user"}),
+            None,
+            false,
+            UpstreamOAuthProviderResponseMode::Query,
+            StatusCode::FORBIDDEN,
+        )
+        .await;
+    }
+
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_attribute_requirements_reject_existing_user(pool: PgPool) {
+        check_attributes(
+            pool,
+            group_requirement(),
+            json!({"groups": "user"}),
+            None,
+            true,
+            UpstreamOAuthProviderResponseMode::FormPost,
+            StatusCode::FORBIDDEN,
+        )
+        .await;
+    }
+
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_attribute_requirements_accept_id_token(pool: PgPool) {
+        check_attributes(
+            pool,
+            group_requirement(),
+            json!({"groups": "admin"}),
+            None,
+            true,
+            UpstreamOAuthProviderResponseMode::Query,
+            StatusCode::SEE_OTHER,
+        )
+        .await;
+    }
+
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_attribute_requirements_accept_userinfo(pool: PgPool) {
+        let requirements = vec![
+            UpstreamOAuthProviderAttributeRequirement {
+                attribute: "groups".to_owned(),
+                value: None,
+                one_of: Some(vec!["admin".to_owned(), "staff".to_owned()]),
+            },
+            UpstreamOAuthProviderAttributeRequirement {
+                attribute: "picture".to_owned(),
+                value: None,
+                one_of: None,
+            },
+        ];
+        check_attributes(
+            pool,
+            requirements,
+            json!({"groups": "user"}),
+            Some(json!({"sub": "upstream-subject", "groups": ["user", "staff"], "picture": null})),
+            false,
+            UpstreamOAuthProviderResponseMode::FormPost,
+            StatusCode::SEE_OTHER,
+        )
+        .await;
+    }
+
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_attribute_requirements_do_not_fall_back_to_id_token(pool: PgPool) {
+        check_attributes(
+            pool,
+            group_requirement(),
+            json!({"groups": "admin"}),
+            Some(json!({"sub": "upstream-subject"})),
+            false,
+            UpstreamOAuthProviderResponseMode::Query,
+            StatusCode::FORBIDDEN,
+        )
+        .await;
+    }
+
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_attribute_requirements_ignore_callback_parameters(pool: PgPool) {
+        check_attributes(
+            pool,
+            group_requirement(),
+            json!({}),
+            None,
+            false,
+            UpstreamOAuthProviderResponseMode::Query,
+            StatusCode::FORBIDDEN,
+        )
+        .await;
+    }
+
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_attribute_requirements_must_all_match(pool: PgPool) {
+        let mut requirements = group_requirement();
+        requirements.push(UpstreamOAuthProviderAttributeRequirement {
+            attribute: "department".to_owned(),
+            value: Some("engineering".to_owned()),
+            one_of: None,
+        });
+        check_attributes(
+            pool,
+            requirements,
+            json!({"groups": "admin", "department": "sales"}),
+            None,
+            false,
+            UpstreamOAuthProviderResponseMode::Query,
+            StatusCode::FORBIDDEN,
+        )
+        .await;
+    }
+
+    async fn check_attributes(
+        pool: PgPool,
+        requirements: Vec<UpstreamOAuthProviderAttributeRequirement>,
+        extra_claims: Value,
+        userinfo: Option<Value>,
+        existing_user: bool,
+        response_mode: UpstreamOAuthProviderResponseMode,
+        expected_status: StatusCode,
+    ) {
         setup();
-        let state = TestState::from_pool(pool).await.unwrap();
+        let state = TestState::from_pool(pool.clone()).await.unwrap();
         let upstream = MockServer::start().await;
         let issuer = format!("{}/", upstream.uri());
 
@@ -623,13 +796,14 @@ mod tests {
                         format!("{issuer}authorize").parse().unwrap(),
                     ),
                     token_endpoint_override: Some(format!("{issuer}token").parse().unwrap()),
-                    userinfo_endpoint_override: None,
-                    fetch_userinfo: false,
+                    userinfo_endpoint_override: Some(format!("{issuer}userinfo").parse().unwrap()),
+                    attribute_requirements: requirements,
+                    fetch_userinfo: userinfo.is_some(),
                     userinfo_signed_response_alg: None,
                     jwks_uri_override: Some(format!("{issuer}jwks").parse().unwrap()),
                     discovery_mode: UpstreamOAuthProviderDiscoveryMode::Disabled,
                     pkce_mode: UpstreamOAuthProviderPkceMode::Disabled,
-                    response_mode: Some(UpstreamOAuthProviderResponseMode::FormPost),
+                    response_mode: Some(response_mode),
                     additional_authorization_parameters: Vec::new(),
                     forward_login_hint: false,
                     ui_order: 0,
@@ -639,6 +813,28 @@ mod tests {
             )
             .await
             .unwrap();
+        if existing_user {
+            let user = repo
+                .user()
+                .add(&mut rng, &state.clock, "alice".to_owned())
+                .await
+                .unwrap();
+            let link = repo
+                .upstream_oauth_link()
+                .add(
+                    &mut rng,
+                    &state.clock,
+                    &provider,
+                    "upstream-subject".to_owned(),
+                    None,
+                )
+                .await
+                .unwrap();
+            repo.upstream_oauth_link()
+                .associate_to_user(&link, &user)
+                .await
+                .unwrap();
+        }
         repo.save().await.unwrap();
 
         let cookies = CookieHelper::new();
@@ -662,7 +858,8 @@ mod tests {
         let signer = key.params().signing_key_for_alg(&alg).unwrap();
         let header = JsonWebSignatureHeader::new(alg).with_kid(key.kid().unwrap());
         let now = state.clock.now();
-        let mut id_token_claims = HashMap::new();
+        let mut id_token_claims: HashMap<String, Value> =
+            serde_json::from_value(extra_claims).unwrap();
         claims::ISS
             .insert(&mut id_token_claims, issuer.clone())
             .unwrap();
@@ -696,29 +893,56 @@ mod tests {
             .mount(&upstream)
             .await;
 
-        // The provider makes the browser POST to the callback. This is a
-        // cross-site request, so it comes without cookies
+        if let Some(userinfo) = userinfo {
+            Mock::given(method("GET"))
+                .and(path("/userinfo"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(userinfo))
+                .expect(1)
+                .mount(&upstream)
+                .await;
+        }
         let callback = mas_router::UpstreamOAuth2Callback::new(provider.id)
             .path_and_query()
             .into_owned();
-        let request = Request::post(callback.as_str()).form(serde_json::json!({
+        let params = json!({
             "state": upstream_state,
             "code": "upstream-code",
-        }));
-        let response = state.request(request).await;
-        response.assert_status(StatusCode::OK);
-
-        // MAS answers with a form which the browser submits back to the
-        // callback, this time same-site and with cookies
-        let request = cookies
-            .with_cookies(Request::post(callback.as_str()).form(hidden_inputs(response.body())));
+            // Untrusted callback parameters must never satisfy requirements.
+            "groups": "admin",
+        });
+        let request = if response_mode == UpstreamOAuthProviderResponseMode::FormPost {
+            let response = state
+                .request(Request::post(callback.as_str()).form(&params))
+                .await;
+            response.assert_status(StatusCode::OK);
+            cookies
+                .with_cookies(Request::post(callback.as_str()).form(hidden_inputs(response.body())))
+        } else {
+            let query = serde_urlencoded::to_string(&params).unwrap();
+            cookies.with_cookies(Request::get(format!("{callback}?{query}")).empty())
+        };
         let response = state.request(request).await;
         cookies.save_cookies(&response);
-        response.assert_status(StatusCode::SEE_OTHER);
-        assert!(
-            location(&response).path().starts_with("/upstream/link/"),
-            "{}",
-            location(&response)
-        );
+        response.assert_status(expected_status);
+        if expected_status == StatusCode::SEE_OTHER {
+            assert!(location(&response).path().starts_with("/upstream/link/"));
+        } else {
+            assert!(
+                response
+                    .body()
+                    .contains("You are not authorised to log in with this provider")
+            );
+            let mut repo = state.repository().await.unwrap();
+            let link = repo
+                .upstream_oauth_link()
+                .find_by_subject(&provider, "upstream-subject")
+                .await
+                .unwrap();
+            assert_eq!(link.is_some(), existing_user);
+            let completed: bool = sqlx::query_scalar(
+                "SELECT completed_at IS NOT NULL FROM upstream_oauth_authorization_sessions WHERE state = $1",
+            ).bind(&upstream_state).fetch_one(&pool).await.unwrap();
+            assert!(!completed);
+        }
     }
 }

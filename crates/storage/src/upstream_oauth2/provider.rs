@@ -71,6 +71,9 @@ pub struct UpstreamOAuthProviderParams {
     /// How claims should be imported from the upstream provider
     pub claims_imports: UpstreamOAuthProviderClaimsImports,
 
+    /// Requirements checked before completing upstream authentication
+    pub attribute_requirements: Vec<mas_data_model::UpstreamOAuthProviderAttributeRequirement>,
+
     /// The URL to use as the authorization endpoint. If `None`, the URL will be
     /// discovered
     pub authorization_endpoint_override: Option<Url>,

@@ -840,6 +840,22 @@ upstream_oauth2:
       # In most cases, it should always include `openid` scope
       scope: "openid email profile"
 
+      # Restrict login, registration and account linking by upstream claims.
+      # Defaults to [] (no restrictions). Every requirement must pass.
+      # Claims come from UserInfo when fetch_userinfo is true, otherwise from
+      # the verified ID token. Callback parameters are never used.
+      # Attribute names are literal top-level keys, not dotted paths.
+      # String matches are exact and case-sensitive; array claims match when
+      # any string element matches. value and one_of are alternatives.
+      # With neither value nor one_of, the claim only needs to exist (even null).
+      # An empty one_of list matches no values.
+      #attribute_requirements:
+      #  - attribute: groups
+      #    value: "matrix-users"
+      #  - attribute: department
+      #    one_of: ["engineering", "support"]
+      #  - attribute: picture
+
       # How the provider configuration and endpoints should be discovered
       # Possible values are:
       #  - `oidc`: discover the provider through OIDC discovery,

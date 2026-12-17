@@ -86,6 +86,10 @@ If you are using one of these, you will need to use an adapter such as Dex at th
 
 Each upstream provider that was used by at least one user in Synapse will need to be configured in MAS.
 
+Synapse's OIDC `attribute_requirements` can be copied unchanged into the MAS upstream provider configuration.
+The configuration migration command preserves these requirements, including `value`, `one_of`, and presence-only checks.
+MAS checks UserInfo when `fetch_userinfo` is enabled and verified ID-token claims otherwise.
+
 Set the `synapse_idp_id` attribute on the provider to:
 
 - `"oidc"` if you used an OIDC provider in Synapse's legacy `oidc_config` configuration section.
