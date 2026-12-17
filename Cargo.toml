@@ -687,7 +687,7 @@ version = "1.18.1"
 
 # HTML escaping
 [workspace.dependencies.v_htmlescape]
-version = "0.17.0"
+version = "1.0.0"
 
 # Version information generation
 [workspace.dependencies.vergen-gitcl]
