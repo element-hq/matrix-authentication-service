@@ -26,6 +26,13 @@ ARG CARGO_AUDITABLE_VERSION=0.7.7
 ##########################################
 FROM --platform=${BUILDPLATFORM} docker.io/library/node:${NODEJS_VERSION}-${DEBIAN_VERSION_NAME} AS frontend
 
+# Make Node.js respect *_PROXY environment variables that may be injected by
+# Docker at build time to inject use :
+# --build-arg NODE_USE_ENV_PROXY=1
+# https://docs.docker.com/engine/cli/proxy/
+# https://nodejs.org/learn/http/enterprise-network-configuration
+ARG NODE_USE_ENV_PROXY
+
 WORKDIR /app
 
 # Enable corepack so the pnpm version pinned in package.json's `packageManager`
