@@ -51,6 +51,7 @@ pub async fn get(
     mut rng: BoxRng,
     clock: BoxClock,
     mut repo: BoxRepository,
+    State(site_config): State<mas_data_model::SiteConfig>,
     State(templates): State<Templates>,
     State(url_builder): State<UrlBuilder>,
     State(homeserver): State<Arc<dyn HomeserverConnection>>,
@@ -114,6 +115,23 @@ pub async fn get(
 
         let content = templates.render_error(&ctx)?;
         return Ok((cookie_jar, Html(content)).into_response());
+    }
+
+    if let Some(provider) = site_config.reauthentication_provider {
+        let action = PostAuthAction::continue_compat_sso_login(id);
+        if !crate::upstream_oauth2::reauthentication::verified(
+            &cookie_jar,
+            &mut repo,
+            &session,
+            provider,
+            &action,
+            clock.now(),
+        )
+        .await?
+        {
+            let next = mas_router::UpstreamOAuth2Authorize::new(provider).and_then(action);
+            return Ok((cookie_jar, url_builder.redirect(&next)).into_response());
+        }
     }
 
     let session_counts = count_user_sessions_for_limiting(&mut repo, &session.user).await?;
@@ -198,6 +216,7 @@ pub async fn post(
     clock: BoxClock,
     mut repo: BoxRepository,
     PreferredLanguage(locale): PreferredLanguage,
+    State(site_config): State<mas_data_model::SiteConfig>,
     State(templates): State<Templates>,
     State(url_builder): State<UrlBuilder>,
     mut policy: Policy,
@@ -272,6 +291,22 @@ pub async fn post(
             .append_pair("loginToken", &login.login_token);
         redirect_uri
     };
+
+    if let Some(provider) = site_config.reauthentication_provider {
+        let action = PostAuthAction::continue_compat_sso_login(id);
+        if !crate::upstream_oauth2::reauthentication::verified(
+            &cookie_jar,
+            &mut repo,
+            &session,
+            provider,
+            &action,
+            clock.now(),
+        )
+        .await?
+        {
+            return Ok(StatusCode::FORBIDDEN.into_response());
+        }
+    }
 
     let session_counts = count_user_sessions_for_limiting(&mut repo, &session.user).await?;
 

@@ -151,6 +151,7 @@ pub fn test_site_config() -> SiteConfig {
         policy_uri: Some("https://example.com/policy".parse().unwrap()),
         tos_uri: Some("https://example.com/tos".parse().unwrap()),
         imprint: None,
+        reauthentication_provider: None,
         password_login_enabled: true,
         password_registration_enabled: true,
         password_registration_token_required: false,

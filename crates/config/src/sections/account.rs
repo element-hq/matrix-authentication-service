@@ -31,6 +31,12 @@ const fn is_default_false(value: &bool) -> bool {
 #[expect(clippy::struct_excessive_bools)]
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 pub struct AccountConfig {
+    /// Require a new sign-in through this upstream provider for each OAuth
+    /// authorization or compatibility SSO login. Unset by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<String>")]
+    pub reauthentication_provider: Option<ulid::Ulid>,
+
     /// Whether users are allowed to change their email addresses. Defaults to
     /// `true`.
     #[serde(default = "default_true", skip_serializing_if = "is_default_true")]
@@ -98,6 +104,7 @@ pub struct AccountConfig {
 impl Default for AccountConfig {
     fn default() -> Self {
         Self {
+            reauthentication_provider: None,
             email_change_allowed: default_true(),
             displayname_change_allowed: default_true(),
             password_registration_enabled: default_false(),
@@ -115,7 +122,8 @@ impl Default for AccountConfig {
 impl AccountConfig {
     /// Returns true if the configuration is the default one
     pub(crate) fn is_default(&self) -> bool {
-        is_default_false(&self.password_registration_enabled)
+        self.reauthentication_provider.is_none()
+            && is_default_false(&self.password_registration_enabled)
             && is_default_true(&self.email_change_allowed)
             && is_default_true(&self.displayname_change_allowed)
             && is_default_true(&self.password_change_allowed)
@@ -129,4 +137,19 @@ impl AccountConfig {
 
 impl ConfigurationSection for AccountConfig {
     const PATH: Option<&'static str> = Some("account");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AccountConfig;
+
+    #[test]
+    fn reauthentication_alone_requires_serializing_account() {
+        let config = AccountConfig {
+            reauthentication_provider: Some(ulid::Ulid::nil()),
+            ..AccountConfig::default()
+        };
+        assert!(AccountConfig::default().is_default());
+        assert!(!config.is_default());
+    }
 }

@@ -219,6 +219,7 @@ pub(crate) async fn post(
             &provider,
             query.post_auth_action,
             carried_username,
+            site_config.reauthentication_provider,
         )
         .await?;
 

@@ -2847,6 +2847,13 @@
       "description": "Configuration section to configure features related to account management",
       "type": "object",
       "properties": {
+        "reauthentication_provider": {
+          "description": "Require a new sign-in through this upstream provider for each OAuth\nauthorization or compatibility SSO login. Unset by default.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "email_change_allowed": {
           "description": "Whether users are allowed to change their email addresses. Defaults to\n`true`.",
           "type": "boolean"
