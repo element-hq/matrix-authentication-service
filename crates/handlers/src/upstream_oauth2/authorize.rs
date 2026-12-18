@@ -783,9 +783,13 @@ mod tests {
         response.assert_status(StatusCode::SEE_OTHER);
 
         // Find the current browser session's GraphQL ID.
-        let request = cookies.with_cookies(Request::post("/graphql").json(serde_json::json!({
-            "query": "query { viewerSession { ... on BrowserSession { id } } }",
-        })));
+        let request = cookies.with_cookies(
+            Request::post("/graphql")
+                .header("sec-fetch-site", "same-origin")
+                .json(serde_json::json!({
+                    "query": "query { viewerSession { ... on BrowserSession { id } } }",
+                })),
+        );
         let response = state.request(request).await;
         cookies.save_cookies(&response);
         response.assert_status(StatusCode::OK);
@@ -797,10 +801,14 @@ mod tests {
 
         // End the current browser session, which makes the GraphQL HTTP layer
         // clear (and mark logged-out) the session cookie.
-        let request = cookies.with_cookies(Request::post("/graphql").json(serde_json::json!({
-            "query": "mutation($id: ID!) { endBrowserSession(input: { browserSessionId: $id }) { status } }",
-            "variables": { "id": session_id },
-        })));
+        let request = cookies.with_cookies(
+            Request::post("/graphql")
+                .header("sec-fetch-site", "same-origin")
+                .json(serde_json::json!({
+                    "query": "mutation($id: ID!) { endBrowserSession(input: { browserSessionId: $id }) { status } }",
+                    "variables": { "id": session_id },
+                })),
+        );
         let response = state.request(request).await;
         cookies.save_cookies(&response);
         response.assert_status(StatusCode::OK);

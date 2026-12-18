@@ -8,7 +8,7 @@
 use axum::http::Request;
 use hyper::StatusCode;
 use mas_axum_utils::SessionInfoExt;
-use mas_data_model::{AccessToken, Client, TokenType, User};
+use mas_data_model::{AccessToken, BrowserSession, Client, TokenType, User};
 use mas_matrix::{HomeserverConnection, ProvisionRequest};
 use mas_router::SimpleRoute;
 use mas_storage::{
@@ -126,27 +126,17 @@ struct GraphQLResponse {
     errors: Vec<serde_json::Value>,
 }
 
-/// Test that the GraphQL endpoint can be queried with a GET request.
+/// Test that the GraphQL endpoint rejects GET requests.
 #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
-async fn test_get(pool: PgPool) {
+async fn test_get_rejected(pool: PgPool) {
     setup();
     let state = TestState::from_pool(pool).await.unwrap();
 
     let request = Request::get("/graphql?query={viewer{__typename}}").empty();
 
     let response = state.request(request).await;
-    response.assert_status(StatusCode::OK);
-    let response: GraphQLResponse = response.json();
-
-    assert!(response.errors.is_empty(), "{:?}", response.errors);
-    assert_eq!(
-        response.data,
-        serde_json::json!({
-            "viewer": {
-                "__typename": "Anonymous",
-            },
-        })
-    );
+    response.assert_status(StatusCode::METHOD_NOT_ALLOWED);
+    response.assert_header_value(hyper::header::ALLOW, "POST");
 }
 
 /// Test that the GraphQL endpoint can be queried with a POST request
@@ -156,15 +146,17 @@ async fn test_anonymous_viewer(pool: PgPool) {
     setup();
     let state = TestState::from_pool(pool).await.unwrap();
 
-    let req = Request::post("/graphql").json(serde_json::json!({
-        "query": r"
-            query {
-                viewer {
-                    __typename
+    let req = Request::post("/graphql")
+        .header("sec-fetch-site", "same-origin")
+        .json(serde_json::json!({
+            "query": r"
+                query {
+                    viewer {
+                        __typename
+                    }
                 }
-            }
-        ",
-    }));
+            ",
+        }));
 
     let response = state.request(req).await;
     response.assert_status(StatusCode::OK);
@@ -350,6 +342,77 @@ async fn test_oauth2_admin(pool: PgPool) {
             },
         })
     );
+}
+
+/// Query the `logoUri` of a client advertising a logo, through a
+/// `client_credentials` session of that client.
+async fn query_client_logo_uri(state: &TestState) -> serde_json::Value {
+    let request =
+        Request::post(mas_router::OAuth2RegistrationEndpoint::PATH).json(serde_json::json!({
+            "client_uri": "https://example.com/",
+            "logo_uri": "https://example.com/logo.png",
+            "token_endpoint_auth_method": "client_secret_post",
+            "grant_types": ["client_credentials"],
+        }));
+    let response = state.request(request).await;
+    response.assert_status(StatusCode::CREATED);
+    let response: ClientRegistrationResponse = response.json();
+
+    let request = Request::post(mas_router::OAuth2TokenEndpoint::PATH).form(serde_json::json!({
+        "grant_type": "client_credentials",
+        "client_id": response.client_id,
+        "client_secret": response.client_secret,
+        "scope": "urn:mas:graphql:*",
+    }));
+    let response = state.request(request).await;
+    response.assert_status(StatusCode::OK);
+    let AccessTokenResponse { access_token, .. } = response.json();
+
+    let request = Request::post("/graphql")
+        .bearer(&access_token)
+        .json(serde_json::json!({
+            "query": r"
+                query {
+                    viewerSession {
+                        ... on Oauth2Session {
+                            client { logoUri }
+                        }
+                    }
+                }
+            ",
+        }));
+    let response = state.request(request).await;
+    response.assert_status(StatusCode::OK);
+    let response: GraphQLResponse = response.json();
+    assert!(response.errors.is_empty(), "{:?}", response.errors);
+    response.data["viewerSession"]["client"]["logoUri"].clone()
+}
+
+#[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+async fn test_client_logo_uri(pool: PgPool) {
+    setup();
+    let state = TestState::from_pool(pool).await.unwrap();
+
+    assert_eq!(
+        query_client_logo_uri(&state).await,
+        serde_json::json!("https://example.com/logo.png")
+    );
+}
+
+#[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+async fn test_client_logo_uri_hidden(pool: PgPool) {
+    setup();
+    let state = TestState::from_pool_with_site_config(
+        pool,
+        SiteConfig {
+            show_client_logos: false,
+            ..test_site_config()
+        },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(query_client_logo_uri(&state).await, serde_json::Value::Null);
 }
 
 /// Test that we can query the GraphQL endpoint with a token from a
@@ -837,19 +900,21 @@ async fn test_set_password_rejected_wrong_password(pool: PgPool) {
 
     let user_id = user.id;
 
-    let request = Request::post("/graphql").json(serde_json::json!({
-        "query": format!(r#"
-                mutation {{
-                    setPassword(input: {{
-                        userId: "user:{user_id}",
-                        currentPassword: "wrong.password.123",
-                        newPassword: "new.password.123"
-                    }}) {{
-                        status
+    let request = Request::post("/graphql")
+        .header("sec-fetch-site", "same-origin")
+        .json(serde_json::json!({
+            "query": format!(r#"
+                    mutation {{
+                        setPassword(input: {{
+                            userId: "user:{user_id}",
+                            currentPassword: "wrong.password.123",
+                            newPassword: "new.password.123"
+                        }}) {{
+                            status
+                        }}
                     }}
-                }}
-            "#),
-    }));
+                "#),
+        }));
 
     let cookies = CookieHelper::new();
     cookies.import(cookie_jar);
@@ -909,18 +974,20 @@ async fn test_start_email_authentication_rejected_wrong_password(pool: PgPool) {
     let cookie_jar = state.cookie_jar();
     let cookie_jar = cookie_jar.set_session(&browser_session);
 
-    let request = Request::post("/graphql").json(serde_json::json!({
-        "query": r#"
-            mutation {
-                startEmailAuthentication(input: {
-                    email: "alice@example.org",
-                    password: "wrong.password.123"
-                }) {
-                    status
+    let request = Request::post("/graphql")
+        .header("sec-fetch-site", "same-origin")
+        .json(serde_json::json!({
+            "query": r#"
+                mutation {
+                    startEmailAuthentication(input: {
+                        email: "alice@example.org",
+                        password: "wrong.password.123"
+                    }) {
+                        status
+                    }
                 }
-            }
-        "#,
-    }));
+            "#,
+        }));
 
     let cookies = CookieHelper::new();
     cookies.import(cookie_jar);
@@ -991,18 +1058,20 @@ async fn test_remove_email_rejected_wrong_password(pool: PgPool) {
     let cookie_jar = state.cookie_jar();
     let cookie_jar = cookie_jar.set_session(&browser_session);
 
-    let request = Request::post("/graphql").json(serde_json::json!({
-        "query": format!(r#"
-            mutation {{
-                removeEmail(input: {{
-                    userEmailId: "user_email:{user_email_id}",
-                    password: "wrong.password.123"
-                }}) {{
-                    status
+    let request = Request::post("/graphql")
+        .header("sec-fetch-site", "same-origin")
+        .json(serde_json::json!({
+            "query": format!(r#"
+                mutation {{
+                    removeEmail(input: {{
+                        userEmailId: "user_email:{user_email_id}",
+                        password: "wrong.password.123"
+                    }}) {{
+                        status
+                    }}
                 }}
-            }}
-        "#),
-    }));
+            "#),
+        }));
 
     let cookies = CookieHelper::new();
     cookies.import(cookie_jar);
@@ -1062,18 +1131,20 @@ async fn test_deactivate_user_rejected_wrong_password(pool: PgPool) {
     let cookie_jar = state.cookie_jar();
     let cookie_jar = cookie_jar.set_session(&browser_session);
 
-    let request = Request::post("/graphql").json(serde_json::json!({
-        "query": r#"
-            mutation {
-                deactivateUser(input: {
-                    hsErase: true,
-                    password: "wrong.password.123"
-                }) {
-                    status
+    let request = Request::post("/graphql")
+        .header("sec-fetch-site", "same-origin")
+        .json(serde_json::json!({
+            "query": r#"
+                mutation {
+                    deactivateUser(input: {
+                        hsErase: true,
+                        password: "wrong.password.123"
+                    }) {
+                        status
+                    }
                 }
-            }
-        "#,
-    }));
+            "#,
+        }));
 
     let cookies = CookieHelper::new();
     cookies.import(cookie_jar);
@@ -1107,10 +1178,12 @@ async fn test_username_available(pool: PgPool) {
     setup();
     let state = TestState::from_pool(pool).await.unwrap();
 
-    let request = Request::post("/graphql").json(serde_json::json!({
-        "query": USERNAME_AVAILABLE_QUERY,
-        "variables": { "username": "carol" },
-    }));
+    let request = Request::post("/graphql")
+        .header("sec-fetch-site", "same-origin")
+        .json(serde_json::json!({
+            "query": USERNAME_AVAILABLE_QUERY,
+            "variables": { "username": "carol" },
+        }));
 
     let response = state.request(request).await;
     response.assert_status(StatusCode::OK);
@@ -1134,10 +1207,12 @@ async fn test_username_available_taken(pool: PgPool) {
     let state = TestState::from_pool(pool).await.unwrap();
     create_test_user(&state, "alice").await;
 
-    let request = Request::post("/graphql").json(serde_json::json!({
-        "query": USERNAME_AVAILABLE_QUERY,
-        "variables": { "username": "alice" },
-    }));
+    let request = Request::post("/graphql")
+        .header("sec-fetch-site", "same-origin")
+        .json(serde_json::json!({
+            "query": USERNAME_AVAILABLE_QUERY,
+            "variables": { "username": "alice" },
+        }));
 
     let response = state.request(request).await;
     response.assert_status(StatusCode::OK);
@@ -1166,10 +1241,12 @@ async fn test_username_available_different_case(pool: PgPool) {
     let state = TestState::from_pool(pool).await.unwrap();
     create_test_user(&state, "alice").await;
 
-    let request = Request::post("/graphql").json(serde_json::json!({
-        "query": USERNAME_AVAILABLE_QUERY,
-        "variables": { "username": "Alice" },
-    }));
+    let request = Request::post("/graphql")
+        .header("sec-fetch-site", "same-origin")
+        .json(serde_json::json!({
+            "query": USERNAME_AVAILABLE_QUERY,
+            "variables": { "username": "Alice" },
+        }));
 
     let response = state.request(request).await;
     response.assert_status(StatusCode::OK);
@@ -1191,10 +1268,12 @@ async fn test_username_available_empty(pool: PgPool) {
     setup();
     let state = TestState::from_pool(pool).await.unwrap();
 
-    let request = Request::post("/graphql").json(serde_json::json!({
-        "query": USERNAME_AVAILABLE_QUERY,
-        "variables": { "username": "" },
-    }));
+    let request = Request::post("/graphql")
+        .header("sec-fetch-site", "same-origin")
+        .json(serde_json::json!({
+            "query": USERNAME_AVAILABLE_QUERY,
+            "variables": { "username": "" },
+        }));
 
     let response = state.request(request).await;
     response.assert_status(StatusCode::OK);
@@ -1218,10 +1297,12 @@ async fn test_username_available_reserved(pool: PgPool) {
     let state = TestState::from_pool(pool).await.unwrap();
     state.homeserver_connection.reserve_localpart("bob").await;
 
-    let request = Request::post("/graphql").json(serde_json::json!({
-        "query": USERNAME_AVAILABLE_QUERY,
-        "variables": { "username": "bob" },
-    }));
+    let request = Request::post("/graphql")
+        .header("sec-fetch-site", "same-origin")
+        .json(serde_json::json!({
+            "query": USERNAME_AVAILABLE_QUERY,
+            "variables": { "username": "bob" },
+        }));
 
     let response = state.request(request).await;
     response.assert_status(StatusCode::OK);
@@ -1244,10 +1325,12 @@ async fn test_username_available_invalid_all_numeric(pool: PgPool) {
     setup();
     let state = TestState::from_pool(pool).await.unwrap();
 
-    let request = Request::post("/graphql").json(serde_json::json!({
-        "query": USERNAME_AVAILABLE_QUERY,
-        "variables": { "username": "1234567" },
-    }));
+    let request = Request::post("/graphql")
+        .header("sec-fetch-site", "same-origin")
+        .json(serde_json::json!({
+            "query": USERNAME_AVAILABLE_QUERY,
+            "variables": { "username": "1234567" },
+        }));
 
     let response = state.request(request).await;
     response.assert_status(StatusCode::OK);
@@ -1290,6 +1373,7 @@ async fn test_username_available_banned_requester(pool: PgPool) {
     // The policy crashes on a null user agent when formatting the requester,
     // so make sure we send one
     let request = Request::post("/graphql")
+        .header("sec-fetch-site", "same-origin")
         .client_ip([1, 2, 3, 4].into())
         .header("user-agent", "Test/1.0")
         .json(serde_json::json!({
@@ -1319,10 +1403,12 @@ async fn test_username_available_too_long(pool: PgPool) {
     let state = TestState::from_pool(pool).await.unwrap();
 
     let username = "a".repeat(300);
-    let request = Request::post("/graphql").json(serde_json::json!({
-        "query": USERNAME_AVAILABLE_QUERY,
-        "variables": { "username": username },
-    }));
+    let request = Request::post("/graphql")
+        .header("sec-fetch-site", "same-origin")
+        .json(serde_json::json!({
+            "query": USERNAME_AVAILABLE_QUERY,
+            "variables": { "username": username },
+        }));
 
     let response = state.request(request).await;
     response.assert_status(StatusCode::OK);
@@ -1353,10 +1439,12 @@ async fn test_username_available_registration_disabled(pool: PgPool) {
     .await
     .unwrap();
 
-    let request = Request::post("/graphql").json(serde_json::json!({
-        "query": USERNAME_AVAILABLE_QUERY,
-        "variables": { "username": "dave" },
-    }));
+    let request = Request::post("/graphql")
+        .header("sec-fetch-site", "same-origin")
+        .json(serde_json::json!({
+            "query": USERNAME_AVAILABLE_QUERY,
+            "variables": { "username": "dave" },
+        }));
 
     let response = state.request(request).await;
     response.assert_status(StatusCode::OK);
@@ -1378,10 +1466,12 @@ async fn test_username_available_homeserver_failure(pool: PgPool) {
     let state = TestState::from_pool(pool).await.unwrap();
     state.homeserver_connection.fail_localpart_availability();
 
-    let request = Request::post("/graphql").json(serde_json::json!({
-        "query": USERNAME_AVAILABLE_QUERY,
-        "variables": { "username": "grace" },
-    }));
+    let request = Request::post("/graphql")
+        .header("sec-fetch-site", "same-origin")
+        .json(serde_json::json!({
+            "query": USERNAME_AVAILABLE_QUERY,
+            "variables": { "username": "grace" },
+        }));
 
     let response = state.request(request).await;
     response.assert_status(StatusCode::OK);
@@ -1398,10 +1488,12 @@ async fn test_username_available_rate_limited(pool: PgPool) {
 
     // The default configuration allows a burst of 5 requests.
     for _ in 0..5 {
-        let request = Request::post("/graphql").json(serde_json::json!({
-            "query": USERNAME_AVAILABLE_QUERY,
-            "variables": { "username": "eve" },
-        }));
+        let request = Request::post("/graphql")
+            .header("sec-fetch-site", "same-origin")
+            .json(serde_json::json!({
+                "query": USERNAME_AVAILABLE_QUERY,
+                "variables": { "username": "eve" },
+            }));
         let response = state.request(request).await;
         response.assert_status(StatusCode::OK);
         let response: GraphQLResponse = response.json();
@@ -1409,10 +1501,12 @@ async fn test_username_available_rate_limited(pool: PgPool) {
     }
 
     // The next one should be rate limited.
-    let request = Request::post("/graphql").json(serde_json::json!({
-        "query": USERNAME_AVAILABLE_QUERY,
-        "variables": { "username": "eve" },
-    }));
+    let request = Request::post("/graphql")
+        .header("sec-fetch-site", "same-origin")
+        .json(serde_json::json!({
+            "query": USERNAME_AVAILABLE_QUERY,
+            "variables": { "username": "eve" },
+        }));
     let response = state.request(request).await;
     response.assert_status(StatusCode::OK);
     let response: GraphQLResponse = response.json();
@@ -1434,6 +1528,7 @@ async fn test_username_available_rate_limited_per_ip(pool: PgPool) {
     // Exhaust the burst of 5 requests for the first client
     for _ in 0..5 {
         let request = Request::post("/graphql")
+            .header("sec-fetch-site", "same-origin")
             .client_ip([1, 2, 3, 4].into())
             .json(serde_json::json!({
                 "query": USERNAME_AVAILABLE_QUERY,
@@ -1446,6 +1541,7 @@ async fn test_username_available_rate_limited_per_ip(pool: PgPool) {
     }
 
     let request = Request::post("/graphql")
+        .header("sec-fetch-site", "same-origin")
         .client_ip([1, 2, 3, 4].into())
         .json(serde_json::json!({
             "query": USERNAME_AVAILABLE_QUERY,
@@ -1463,6 +1559,7 @@ async fn test_username_available_rate_limited_per_ip(pool: PgPool) {
 
     // The second client still has its own budget
     let request = Request::post("/graphql")
+        .header("sec-fetch-site", "same-origin")
         .client_ip([5, 6, 7, 8].into())
         .json(serde_json::json!({
             "query": USERNAME_AVAILABLE_QUERY,
@@ -1472,4 +1569,279 @@ async fn test_username_available_rate_limited_per_ip(pool: PgPool) {
     response.assert_status(StatusCode::OK);
     let response: GraphQLResponse = response.json();
     assert!(response.errors.is_empty(), "{:?}", response.errors);
+}
+
+async fn start_browser_session(state: &TestState) -> (BrowserSession, CookieHelper) {
+    let user = create_test_user(state, "alice").await;
+
+    let mut repo = state.repository().await.unwrap();
+    let mut rng = state.rng();
+    let browser_session = repo
+        .browser_session()
+        .add(&mut rng, &state.clock, &user, None)
+        .await
+        .unwrap();
+    repo.save().await.unwrap();
+
+    let cookies = CookieHelper::new();
+    cookies.import(state.cookie_jar().set_session(&browser_session));
+
+    (browser_session, cookies)
+}
+
+fn end_browser_session_query(browser_session: &BrowserSession) -> String {
+    format!(
+        r#"mutation {{ endBrowserSession(input: {{ browserSessionId: "browser_session:{}" }}) {{ status }} }}"#,
+        browser_session.id
+    )
+}
+
+async fn assert_browser_session_active(state: &TestState, browser_session: &BrowserSession) {
+    let mut repo = state.repository().await.unwrap();
+    let browser_session = repo
+        .browser_session()
+        .lookup(browser_session.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(browser_session.finished_at.is_none());
+}
+
+/// Test that a cookie-authenticated GET mutation is rejected and leaves the
+/// session active.
+#[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+async fn test_get_mutation_rejected(pool: PgPool) {
+    setup();
+    let state = TestState::from_pool(pool).await.unwrap();
+    let (browser_session, cookies) = start_browser_session(&state).await;
+
+    let query: String = url::form_urlencoded::byte_serialize(
+        end_browser_session_query(&browser_session).as_bytes(),
+    )
+    .collect();
+    let request = Request::get(format!("/graphql?query={query}")).empty();
+    let request = cookies.with_cookies(request);
+
+    let response = state.request(request).await;
+    response.assert_status(StatusCode::METHOD_NOT_ALLOWED);
+    response.assert_header_value(hyper::header::ALLOW, "POST");
+
+    assert_browser_session_active(&state, &browser_session).await;
+}
+
+/// Test that cookie-authenticated POST requests require
+/// `Content-Type: application/json`.
+#[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+async fn test_cookie_post_requires_json_content_type(pool: PgPool) {
+    setup();
+    let state = TestState::from_pool(pool).await.unwrap();
+    let (browser_session, cookies) = start_browser_session(&state).await;
+
+    let body =
+        serde_json::json!({ "query": end_browser_session_query(&browser_session) }).to_string();
+
+    for content_type in [
+        Some("text/plain"),
+        Some("application/x-www-form-urlencoded"),
+        Some("multipart/form-data; boundary=foo"),
+        None,
+    ] {
+        let mut request = Request::post("/graphql").header("sec-fetch-site", "same-origin");
+        if let Some(content_type) = content_type {
+            request = request.header(hyper::header::CONTENT_TYPE, content_type);
+        }
+        let request = cookies.with_cookies(request.body(body.clone()).unwrap());
+
+        let response = state.request(request).await;
+        response.assert_status(StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    }
+
+    assert_browser_session_active(&state, &browser_session).await;
+}
+
+/// Test that cookie-authenticated POST requests require
+/// `Sec-Fetch-Site: same-origin`.
+#[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+async fn test_cookie_post_rejects_cross_origin(pool: PgPool) {
+    setup();
+    let state = TestState::from_pool(pool).await.unwrap();
+    let (browser_session, cookies) = start_browser_session(&state).await;
+
+    for sec_fetch_site in [None, Some("same-site"), Some("cross-site"), Some("none")] {
+        let mut request = Request::post("/graphql");
+        if let Some(sec_fetch_site) = sec_fetch_site {
+            request = request.header("sec-fetch-site", sec_fetch_site);
+        }
+        let request = cookies.with_cookies(
+            request
+                .json(serde_json::json!({ "query": end_browser_session_query(&browser_session) })),
+        );
+
+        let response = state.request(request).await;
+        response.assert_status(StatusCode::FORBIDDEN);
+    }
+
+    assert_browser_session_active(&state, &browser_session).await;
+}
+
+/// Test that same-origin cookie-authenticated POST requests are allowed.
+#[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+async fn test_cookie_post_same_origin(pool: PgPool) {
+    setup();
+    let state = TestState::from_pool(pool).await.unwrap();
+    let (browser_session, cookies) = start_browser_session(&state).await;
+
+    let request = Request::post("/graphql")
+        .header("sec-fetch-site", "same-origin")
+        .header(
+            hyper::header::CONTENT_TYPE,
+            "application/json; charset=utf-8",
+        )
+        .body(
+            serde_json::json!({ "query": end_browser_session_query(&browser_session) }).to_string(),
+        )
+        .unwrap();
+    let request = cookies.with_cookies(request);
+
+    let response = state.request(request).await;
+    response.assert_status(StatusCode::OK);
+    let response: GraphQLResponse = response.json();
+    assert!(response.errors.is_empty(), "{:?}", response.errors);
+    assert_eq!(
+        response.data["endBrowserSession"]["status"].as_str(),
+        Some("ENDED")
+    );
+}
+
+/// Test that CSRF checks apply to unauthenticated POST requests.
+#[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+async fn test_anonymous_post_csrf_checks(pool: PgPool) {
+    setup();
+    let state = TestState::from_pool(pool).await.unwrap();
+
+    let request = Request::post("/graphql")
+        .header("sec-fetch-site", "same-origin")
+        .header(hyper::header::CONTENT_TYPE, "text/plain")
+        .body(serde_json::json!({ "query": "{ viewer { __typename } }" }).to_string())
+        .unwrap();
+    let response = state.request(request).await;
+    response.assert_status(StatusCode::UNSUPPORTED_MEDIA_TYPE);
+
+    for sec_fetch_site in [None, Some("cross-site")] {
+        let mut request = Request::post("/graphql");
+        if let Some(sec_fetch_site) = sec_fetch_site {
+            request = request.header("sec-fetch-site", sec_fetch_site);
+        }
+        let request = request.json(serde_json::json!({ "query": "{ viewer { __typename } }" }));
+        let response = state.request(request).await;
+        response.assert_status(StatusCode::FORBIDDEN);
+    }
+}
+
+/// Test that an invalid `Bearer` token with a session cookie returns 401
+/// without executing the mutation.
+#[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+async fn test_invalid_bearer_with_cookie_cannot_bypass_csrf(pool: PgPool) {
+    setup();
+    let state = TestState::from_pool(pool).await.unwrap();
+    let (browser_session, cookies) = start_browser_session(&state).await;
+
+    let request = Request::post("/graphql")
+        .bearer("invalid-token")
+        .header(hyper::header::CONTENT_TYPE, "text/plain")
+        .header("sec-fetch-site", "cross-site")
+        .body(
+            serde_json::json!({ "query": end_browser_session_query(&browser_session) }).to_string(),
+        )
+        .unwrap();
+    let request = cookies.with_cookies(request);
+
+    let response = state.request(request).await;
+    response.assert_status(StatusCode::UNAUTHORIZED);
+    assert_browser_session_active(&state, &browser_session).await;
+}
+
+/// Test that CSRF checks are skipped for `Bearer`-authenticated requests.
+#[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+async fn test_bearer_post_without_json_content_type(pool: PgPool) {
+    setup();
+    let state = TestState::from_pool(pool).await.unwrap();
+    let client = create_test_client(&state).await;
+    let user = create_test_user(&state, "alice").await;
+    let token = start_oauth_session(&state, &client, &user, Scope::from_iter([GRAPHQL])).await;
+
+    let request = Request::post("/graphql")
+        .bearer(token.access_token.as_str())
+        .header(hyper::header::CONTENT_TYPE, "text/plain")
+        .header("sec-fetch-site", "cross-site")
+        .body(serde_json::json!({ "query": "{ viewer { __typename } }" }).to_string())
+        .unwrap();
+
+    let response = state.request(request).await;
+    response.assert_status(StatusCode::OK);
+    let response: GraphQLResponse = response.json();
+    assert!(response.errors.is_empty(), "{:?}", response.errors);
+    assert_eq!(response.data["viewer"]["__typename"], "User");
+}
+
+const DEACTIVATE_USER_QUERY: &str =
+    "mutation { deactivateUser(input: { hsErase: true }) { status } }";
+
+async fn assert_user_active(state: &TestState, browser_session: &BrowserSession) {
+    let mut repo = state.repository().await.unwrap();
+    let user = repo
+        .user()
+        .lookup(browser_session.user.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(user.deactivated_at.is_none(), "the account was deactivated");
+}
+
+/// Test that a passwordless user cannot be deactivated via GET.
+#[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+async fn test_get_deactivate_user_rejected(pool: PgPool) {
+    setup();
+    let state = TestState::from_pool(pool).await.unwrap();
+    let (browser_session, cookies) = start_browser_session(&state).await;
+
+    let query: String =
+        url::form_urlencoded::byte_serialize(DEACTIVATE_USER_QUERY.as_bytes()).collect();
+    let request = Request::get(format!("/graphql?query={query}")).empty();
+    let request = cookies.with_cookies(request);
+
+    let response = state.request(request).await;
+    assert_user_active(&state, &browser_session).await;
+    response.assert_status(StatusCode::METHOD_NOT_ALLOWED);
+}
+
+/// Test that a passwordless user can deactivate their account via POST.
+#[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+async fn test_deactivate_user_without_password(pool: PgPool) {
+    setup();
+    let state = TestState::from_pool(pool).await.unwrap();
+    let (browser_session, cookies) = start_browser_session(&state).await;
+
+    let request = Request::post("/graphql")
+        .header("sec-fetch-site", "same-origin")
+        .json(serde_json::json!({ "query": DEACTIVATE_USER_QUERY }));
+    let request = cookies.with_cookies(request);
+
+    let response = state.request(request).await;
+    response.assert_status(StatusCode::OK);
+    let response: GraphQLResponse = response.json();
+    assert!(response.errors.is_empty(), "{:?}", response.errors);
+    assert_eq!(
+        response.data["deactivateUser"]["status"].as_str(),
+        Some("DEACTIVATED")
+    );
+
+    let mut repo = state.repository().await.unwrap();
+    let user = repo
+        .user()
+        .lookup(browser_session.user.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(user.deactivated_at.is_some());
 }

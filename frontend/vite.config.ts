@@ -179,6 +179,20 @@ export default defineConfig((env) => ({
     "process.env.NODE_ENV": JSON.stringify(env.mode),
   },
 
+  resolve: {
+    alias: [
+      // Replace `react-remove-scroll-bar`, used by Radix UI, with our own
+      // implementation: the package injects a <style> element at runtime, which
+      // our Content-Security-Policy does not allow. Vitest does not apply this
+      // to dependencies, so tests run the original package.
+      // Goes away with Radix: https://github.com/element-hq/compound/issues/427
+      {
+        find: /^react-remove-scroll-bar(\/constants)?$/,
+        replacement: resolve(__dirname, "src/utils/removeScrollBar.ts"),
+      },
+    ],
+  },
+
   build: {
     manifest: "manifest.json",
     assetsDir: "",

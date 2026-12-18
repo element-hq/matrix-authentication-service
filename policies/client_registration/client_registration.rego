@@ -132,6 +132,9 @@ valid_native_redirector(x) if {
 	url.scheme != "http"
 	url.scheme != "https"
 
+	# Per RFC 8252 section 8.4, private-use URI schemes must contain a period
+	contains(url.scheme, ".")
+
 	# They should have no host/port
 	url.authority == ""
 	client_uri := parse_uri(input.client_metadata.client_uri)

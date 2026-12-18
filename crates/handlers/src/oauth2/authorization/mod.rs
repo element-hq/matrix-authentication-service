@@ -24,6 +24,7 @@ use mas_templates::Templates;
 use oauth2_types::{
     errors::{ClientError, ClientErrorCode},
     pkce,
+    registration::is_allowed_redirect_uri_scheme,
     requests::{AuthorizationRequest, GrantType, Prompt, ResponseMode},
     response_type::ResponseType,
 };
@@ -53,6 +54,9 @@ pub enum RouteError {
 
     #[error("invalid redirect uri")]
     UnknownRedirectUri(#[from] mas_data_model::InvalidRedirectUriError),
+
+    #[error("redirect uri uses a disallowed scheme")]
+    DisallowedRedirectUriScheme,
 }
 
 impl IntoResponse for RouteError {
@@ -62,7 +66,8 @@ impl IntoResponse for RouteError {
             e @ (Self::ClientNotFound
             | Self::InvalidResponseMode
             | Self::IntoCallbackDestination(_)
-            | Self::UnknownRedirectUri(_)) => {
+            | Self::UnknownRedirectUri(_)
+            | Self::DisallowedRedirectUriScheme) => {
                 GenericError::new(StatusCode::BAD_REQUEST, e).into_response()
             }
         }
@@ -143,6 +148,9 @@ pub(crate) async fn get(
     let redirect_uri = client
         .resolve_redirect_uri(&params.auth.redirect_uri)?
         .clone();
+    if !is_allowed_redirect_uri_scheme(&redirect_uri) {
+        return Err(RouteError::DisallowedRedirectUriScheme);
+    }
     let response_type = params.auth.response_type;
     let response_mode = resolve_response_mode(&response_type, params.auth.response_mode)?;
 
@@ -342,14 +350,21 @@ pub(crate) async fn get(
 #[cfg(test)]
 mod test {
     use hyper::{Request, StatusCode, header::LOCATION};
-    use mas_data_model::AuthorizationGrant;
+    use mas_axum_utils::SessionInfoExt as _;
+    use mas_data_model::{AuthorizationGrant, SiteConfig};
     use mas_router::{LoginMethodHint, Route, SimpleRoute};
-    use mas_storage::{RepositoryAccess, oauth2::OAuth2AuthorizationGrantRepository};
-    use oauth2_types::registration::ClientRegistrationResponse;
+    use mas_storage::{
+        RepositoryAccess,
+        oauth2::OAuth2AuthorizationGrantRepository,
+        user::{BrowserSessionRepository, UserRepository},
+    };
+    use oauth2_types::{registration::ClientRegistrationResponse, requests::GrantType};
     use sqlx::PgPool;
     use ulid::Ulid;
 
-    use crate::test_utils::{RequestBuilderExt, ResponseExt, TestState, setup};
+    use crate::test_utils::{
+        CookieHelper, RequestBuilderExt, ResponseExt, TestState, setup, test_site_config,
+    };
 
     const PROVIDER_ID: &str = "01HFRQFT5QFMJFGF01P7JAV2ME";
 
@@ -411,6 +426,7 @@ mod test {
         let request =
             Request::post(mas_router::OAuth2RegistrationEndpoint::PATH).json(serde_json::json!({
                 "client_uri": "https://example.com/",
+                "logo_uri": "https://example.com/logo.png",
                 "redirect_uris": ["https://example.com/callback"],
                 "token_endpoint_auth_method": "none",
                 "response_types": ["code"],
@@ -484,5 +500,123 @@ mod test {
                 ))
                 .path_and_query()
         );
+    }
+
+    /// The logo `client` advertises, as the templates escape it in a page.
+    const LOGO_IN_PAGE: &str = "https:&#x2f;&#x2f;example.com&#x2f;logo.png";
+
+    /// Render the consent page of the client registered by `client`.
+    async fn consent_page(state: &TestState) -> hyper::Response<String> {
+        let client_id = client(state).await;
+
+        let mut rng = state.rng();
+        let mut repo = state.repository().await.unwrap();
+        let user = repo
+            .user()
+            .add(&mut rng, &state.clock, "alice".to_owned())
+            .await
+            .unwrap();
+        let browser_session = repo
+            .browser_session()
+            .add(&mut rng, &state.clock, &user, None)
+            .await
+            .unwrap();
+        repo.save().await.unwrap();
+
+        let cookies = CookieHelper::new();
+        cookies.import(state.cookie_jar().set_session(&browser_session));
+
+        let request = cookies.with_cookies(Request::get(authorize_url(&client_id, "")).empty());
+        let response = state.request(request).await;
+        response.assert_status(StatusCode::SEE_OTHER);
+        let location = location(&response).to_owned();
+
+        let request = cookies.with_cookies(Request::get(location).empty());
+        let response = state.request(request).await;
+        response.assert_status(StatusCode::OK);
+        response
+    }
+
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_consent_client_logo(pool: PgPool) {
+        setup();
+        let state = TestState::from_pool(pool).await.unwrap();
+
+        let response = consent_page(&state).await;
+        assert!(
+            response.body().contains(LOGO_IN_PAGE),
+            "{}",
+            response.body()
+        );
+    }
+
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_consent_without_client_logos(pool: PgPool) {
+        setup();
+        let state = TestState::from_pool_with_site_config(
+            pool,
+            SiteConfig {
+                show_client_logos: false,
+                ..test_site_config()
+            },
+        )
+        .await
+        .unwrap();
+
+        let response = consent_page(&state).await;
+        assert!(!response.body().contains("logo.png"), "{}", response.body());
+    }
+
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_reject_existing_client_with_disallowed_redirect_uri_scheme(pool: PgPool) {
+        setup();
+        let state = TestState::from_pool(pool).await.unwrap();
+
+        let redirect_uri = "javascript:/callback";
+
+        let mut repo = state.repository().await.unwrap();
+        let (client, _) = repo
+            .oauth2_client()
+            .add_or_reuse(
+                &mut state.rng(),
+                &state.clock,
+                vec![redirect_uri.parse().unwrap()],
+                None,
+                None,
+                None,
+                vec![GrantType::AuthorizationCode],
+                None,
+                None,
+                Some("https://javascript/".parse().unwrap()),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        repo.save().await.unwrap();
+
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("response_type", "code")
+            .append_pair("client_id", &client.client_id)
+            .append_pair("redirect_uri", redirect_uri)
+            .append_pair("scope", "openid")
+            .append_pair("state", "some-state")
+            .append_pair("response_mode", "form_post")
+            .append_pair("prompt", "none")
+            .finish();
+
+        let response = state
+            .request(Request::get(format!("https://example.com/authorize?{query}")).empty())
+            .await;
+
+        response.assert_status(StatusCode::BAD_REQUEST);
+        assert!(!response.body().contains("javascript:"));
     }
 }
