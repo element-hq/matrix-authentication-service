@@ -1875,6 +1875,7 @@ impl TemplateContext for UpstreamRegister {
                 token_endpoint_override: None,
                 jwks_uri_override: None,
                 userinfo_endpoint_override: None,
+                enforce_scope: false,
                 fetch_userinfo: false,
                 userinfo_signed_response_alg: None,
                 discovery_mode: UpstreamOAuthProviderDiscoveryMode::Oidc,

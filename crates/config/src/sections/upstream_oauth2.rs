@@ -612,6 +612,13 @@ pub struct Provider {
     #[serde(default = "default_scope", skip_serializing_if = "is_default_scope")]
     pub scope: String,
 
+    /// Require all requested scopes to be granted before allowing login or
+    /// registration. Additional granted scopes are allowed. If the token
+    /// response omits `scope`, all requested scopes are considered granted,
+    /// as specified by OAuth 2.0. Defaults to `false`.
+    #[serde(default)]
+    pub enforce_scope: bool,
+
     /// How to discover the provider's configuration
     ///
     /// Defaults to `oidc`, which uses OIDC discovery with strict metadata
@@ -793,6 +800,7 @@ mod tests {
                             token_endpoint_auth_method: none
 
                           - id: 01GFWR32NCQ12B8Z0J8CPXRRB6
+                            enforce_scope: true
                             client_id: upstream-oauth2
                             client_secret_file: secret
                             token_endpoint_auth_method: client_secret_basic
@@ -834,6 +842,8 @@ mod tests {
                     .extract_inner::<UpstreamOAuth2Config>("upstream_oauth2")?;
 
                 assert_eq!(config.providers.len(), 5);
+                assert!(!config.providers[0].enforce_scope);
+                assert!(config.providers[1].enforce_scope);
 
                 assert_eq!(
                     config.providers[1].id,

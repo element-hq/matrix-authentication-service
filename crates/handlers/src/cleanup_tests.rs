@@ -183,6 +183,7 @@ async fn create_session_hierarchy(
             token_endpoint_auth_method: UpstreamOAuthProviderTokenAuthMethod::ClientSecretBasic,
             token_endpoint_signing_alg: None,
             id_token_signed_response_alg: JsonWebSignatureAlg::Rs256,
+            enforce_scope: false,
             fetch_userinfo: false,
             userinfo_signed_response_alg: None,
             client_id: UPSTREAM_OAUTH_CLIENT_ID.to_owned(),

@@ -30,7 +30,7 @@ use mas_storage::{
     },
 };
 use mas_templates::{FormPostContext, Templates};
-use oauth2_types::{errors::ClientErrorCode, requests::AccessTokenRequest};
+use oauth2_types::{errors::ClientErrorCode, requests::AccessTokenRequest, scope::Scope};
 use opentelemetry::{Key, KeyValue, metrics::Counter};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -141,6 +141,9 @@ pub(crate) enum RouteError {
 
     #[error("Missing code parameter")]
     MissingCode,
+
+    #[error("The provider did not grant the required scopes: {0}")]
+    MissingScopes(Scope),
 
     #[error("Could not extract subject from ID token")]
     ExtractSubject(#[source] minijinja::Error),
@@ -339,6 +342,18 @@ pub(crate) async fn handler(
         &mut rng,
     )
     .await?;
+
+    // RFC 6749 section 5.1 allows scope to be omitted when it is identical
+    // to the requested scope. Otherwise require every configured scope before
+    // completing the upstream session for login, registration or account linking.
+    if provider.enforce_scope
+        && let Some(granted_scope) = &token_response.scope
+    {
+        let missing: Scope = provider.scope.difference(granted_scope).cloned().collect();
+        if !missing.is_empty() {
+            return Err(RouteError::MissingScopes(missing));
+        }
+    }
 
     let mut jwks = None;
     let mut id_token_claims = None;
@@ -547,8 +562,12 @@ mod tests {
         jwt::{JsonWebSignatureHeader, Jwt},
     };
     use mas_router::Route;
-    use mas_storage::{RepositoryAccess, upstream_oauth2::UpstreamOAuthProviderParams};
-    use oauth2_types::scope::{OPENID, Scope};
+    use mas_storage::{
+        RepositoryAccess,
+        upstream_oauth2::{UpstreamOAuthLinkRepository, UpstreamOAuthProviderParams},
+        user::UserRepository,
+    };
+    use oauth2_types::scope::{EMAIL, OPENID, Scope};
     use sqlx::PgPool;
     use ulid::Ulid;
     use url::Url;
@@ -596,8 +615,118 @@ mod tests {
     /// doesn't send the session cookie with it.
     #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
     async fn test_form_post_sign_in(pool: PgPool) {
+        check_scope_response(
+            pool,
+            false,
+            None,
+            false,
+            UpstreamOAuthProviderResponseMode::FormPost,
+            StatusCode::SEE_OTHER,
+        )
+        .await;
+    }
+
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_enforce_scope_rejects_registration(pool: PgPool) {
+        check_scope_response(
+            pool,
+            true,
+            Some("openid"),
+            false,
+            UpstreamOAuthProviderResponseMode::Query,
+            StatusCode::BAD_REQUEST,
+        )
+        .await;
+    }
+
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_enforce_scope_rejects_login(pool: PgPool) {
+        check_scope_response(
+            pool,
+            true,
+            Some("openid"),
+            true,
+            UpstreamOAuthProviderResponseMode::FormPost,
+            StatusCode::BAD_REQUEST,
+        )
+        .await;
+    }
+
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_enforce_scope_accepts_matching_scope(pool: PgPool) {
+        check_scope_response(
+            pool,
+            true,
+            Some("email openid"),
+            false,
+            UpstreamOAuthProviderResponseMode::FormPost,
+            StatusCode::SEE_OTHER,
+        )
+        .await;
+    }
+
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_enforce_scope_accepts_additional_scopes(pool: PgPool) {
+        check_scope_response(
+            pool,
+            true,
+            Some("profile openid email"),
+            true,
+            UpstreamOAuthProviderResponseMode::Query,
+            StatusCode::SEE_OTHER,
+        )
+        .await;
+    }
+
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_enforce_scope_accepts_omitted_scope(pool: PgPool) {
+        check_scope_response(
+            pool,
+            true,
+            None,
+            false,
+            UpstreamOAuthProviderResponseMode::Query,
+            StatusCode::SEE_OTHER,
+        )
+        .await;
+    }
+
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_enforce_scope_is_case_sensitive(pool: PgPool) {
+        check_scope_response(
+            pool,
+            true,
+            Some("openid Email"),
+            false,
+            UpstreamOAuthProviderResponseMode::Query,
+            StatusCode::BAD_REQUEST,
+        )
+        .await;
+    }
+
+    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+    async fn test_scope_enforcement_disabled(pool: PgPool) {
+        check_scope_response(
+            pool,
+            false,
+            Some("openid"),
+            false,
+            UpstreamOAuthProviderResponseMode::Query,
+            StatusCode::SEE_OTHER,
+        )
+        .await;
+    }
+
+    async fn check_scope_response(
+        pool: PgPool,
+        enforce_scope: bool,
+        granted_scope: Option<&str>,
+        existing_user: bool,
+        response_mode: UpstreamOAuthProviderResponseMode,
+        expected_status: StatusCode,
+    ) {
         setup();
-        let state = TestState::from_pool(pool).await.unwrap();
+        let state = TestState::from_pool(pool.clone()).await.unwrap();
         let upstream = MockServer::start().await;
         let issuer = format!("{}/", upstream.uri());
 
@@ -612,7 +741,7 @@ mod tests {
                     issuer: Some(issuer.clone()),
                     human_name: Some("Upstream Ltd.".to_owned()),
                     brand_name: None,
-                    scope: Scope::from_iter([OPENID]),
+                    scope: Scope::from_iter([OPENID, EMAIL]),
                     token_endpoint_auth_method: UpstreamOAuthProviderTokenAuthMethod::None,
                     token_endpoint_signing_alg: None,
                     id_token_signed_response_alg: JsonWebSignatureAlg::Rs256,
@@ -624,12 +753,13 @@ mod tests {
                     ),
                     token_endpoint_override: Some(format!("{issuer}token").parse().unwrap()),
                     userinfo_endpoint_override: None,
+                    enforce_scope,
                     fetch_userinfo: false,
                     userinfo_signed_response_alg: None,
                     jwks_uri_override: Some(format!("{issuer}jwks").parse().unwrap()),
                     discovery_mode: UpstreamOAuthProviderDiscoveryMode::Disabled,
                     pkce_mode: UpstreamOAuthProviderPkceMode::Disabled,
-                    response_mode: Some(UpstreamOAuthProviderResponseMode::FormPost),
+                    response_mode: Some(response_mode),
                     additional_authorization_parameters: Vec::new(),
                     forward_login_hint: false,
                     ui_order: 0,
@@ -639,6 +769,28 @@ mod tests {
             )
             .await
             .unwrap();
+        if existing_user {
+            let user = repo
+                .user()
+                .add(&mut rng, &state.clock, "alice".to_owned())
+                .await
+                .unwrap();
+            let link = repo
+                .upstream_oauth_link()
+                .add(
+                    &mut rng,
+                    &state.clock,
+                    &provider,
+                    "upstream-subject".to_owned(),
+                    None,
+                )
+                .await
+                .unwrap();
+            repo.upstream_oauth_link()
+                .associate_to_user(&link, &user)
+                .await
+                .unwrap();
+        }
         repo.save().await.unwrap();
 
         let cookies = CookieHelper::new();
@@ -679,14 +831,18 @@ mod tests {
         claims::NONCE.insert(&mut id_token_claims, nonce).unwrap();
         let id_token = Jwt::sign_with_rng(&mut rng, header, id_token_claims, &signer).unwrap();
 
+        let mut token_response = serde_json::json!({
+            "access_token": "upstream-access-token",
+            "token_type": "Bearer",
+            "expires_in": 3600,
+            "id_token": id_token.as_str(),
+        });
+        if let Some(scope) = granted_scope {
+            token_response["scope"] = scope.into();
+        }
         Mock::given(method("POST"))
             .and(path("/token"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "access_token": "upstream-access-token",
-                "token_type": "Bearer",
-                "expires_in": 3600,
-                "id_token": id_token.as_str(),
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(token_response))
             .expect(1)
             .mount(&upstream)
             .await;
@@ -696,29 +852,48 @@ mod tests {
             .mount(&upstream)
             .await;
 
-        // The provider makes the browser POST to the callback. This is a
-        // cross-site request, so it comes without cookies
         let callback = mas_router::UpstreamOAuth2Callback::new(provider.id)
             .path_and_query()
             .into_owned();
-        let request = Request::post(callback.as_str()).form(serde_json::json!({
+        let params = serde_json::json!({
             "state": upstream_state,
             "code": "upstream-code",
-        }));
-        let response = state.request(request).await;
-        response.assert_status(StatusCode::OK);
-
-        // MAS answers with a form which the browser submits back to the
-        // callback, this time same-site and with cookies
-        let request = cookies
-            .with_cookies(Request::post(callback.as_str()).form(hidden_inputs(response.body())));
+        });
+        let request = if response_mode == UpstreamOAuthProviderResponseMode::FormPost {
+            // Cross-site POSTs have no cookie. MAS renders a same-site repost.
+            let response = state
+                .request(Request::post(callback.as_str()).form(&params))
+                .await;
+            response.assert_status(StatusCode::OK);
+            cookies
+                .with_cookies(Request::post(callback.as_str()).form(hidden_inputs(response.body())))
+        } else {
+            let query = serde_urlencoded::to_string(&params).unwrap();
+            cookies.with_cookies(Request::get(format!("{callback}?{query}")).empty())
+        };
         let response = state.request(request).await;
         cookies.save_cookies(&response);
-        response.assert_status(StatusCode::SEE_OTHER);
-        assert!(
-            location(&response).path().starts_with("/upstream/link/"),
-            "{}",
-            location(&response)
-        );
+        response.assert_status(expected_status);
+        if expected_status == StatusCode::SEE_OTHER {
+            assert!(location(&response).path().starts_with("/upstream/link/"));
+        } else {
+            assert!(
+                response
+                    .body()
+                    .contains("The provider did not grant the required scopes: email")
+            );
+            // Rejection must not create a link or complete the upstream session.
+            let mut repo = state.repository().await.unwrap();
+            let link = repo
+                .upstream_oauth_link()
+                .find_by_subject(&provider, "upstream-subject")
+                .await
+                .unwrap();
+            assert_eq!(link.is_some(), existing_user);
+            let completed: bool = sqlx::query_scalar(
+                "SELECT completed_at IS NOT NULL FROM upstream_oauth_authorization_sessions WHERE state = $1",
+            ).bind(&upstream_state).fetch_one(&pool).await.unwrap();
+            assert!(!completed);
+        }
     }
 }

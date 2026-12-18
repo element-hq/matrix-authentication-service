@@ -24,6 +24,10 @@ use crate::{Pagination, pagination::Page, repository_impl};
 
 /// Structure which holds parameters when inserting or updating an upstream
 /// OAuth 2.0 provider
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent provider settings"
+)]
 pub struct UpstreamOAuthProviderParams {
     /// The OIDC issuer of the provider
     pub issuer: Option<String>,
@@ -36,6 +40,9 @@ pub struct UpstreamOAuthProviderParams {
 
     /// The scope to request during the authorization flow
     pub scope: Scope,
+
+    /// Whether all requested scopes must be granted by the provider
+    pub enforce_scope: bool,
 
     /// The token endpoint authentication method
     pub token_endpoint_auth_method: UpstreamOAuthProviderTokenAuthMethod,
