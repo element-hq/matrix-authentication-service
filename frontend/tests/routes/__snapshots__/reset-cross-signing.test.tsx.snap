@@ -118,6 +118,11 @@ exports[`Reset cross signing > renders the deep link page 1`] = `
       </div>
     </header>
     <p
+      class="_typography_6v6n8_153 _font-body-md-semibold_6v6n8_55 text-center"
+    >
+      You are logged in as @alice:example.com.
+    </p>
+    <p
       class="_typography_6v6n8_153 _font-body-md-regular_6v6n8_50 text-center text-secondary"
     >
       If you're not signed in to any other devices and you've lost your recovery key, then you'll need to reset your identity to continue using the app.
@@ -378,6 +383,11 @@ exports[`Reset cross signing > renders the page 1`] = `
         </h1>
       </div>
     </header>
+    <p
+      class="_typography_6v6n8_153 _font-body-md-semibold_6v6n8_55 text-center"
+    >
+      You are logged in as @alice:example.com.
+    </p>
     <p
       class="_typography_6v6n8_153 _font-body-md-regular_6v6n8_50 text-center text-secondary"
     >

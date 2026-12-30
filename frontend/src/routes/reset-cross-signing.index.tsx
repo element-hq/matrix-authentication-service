@@ -27,18 +27,21 @@ import { graphql } from "../gql";
 import { graphqlRequest } from "../graphql";
 
 const CURRENT_VIEWER_QUERY = graphql(/* GraphQL */ `
-  query CurrentViewer {
+  query ResetCrossSigningCurrentViewer {
     viewer {
       __typename
       ... on Node {
         id
+      }
+      ... on User {
+        matrix{mxid}
       }
     }
   }
 `);
 
 const currentViewerQuery = queryOptions({
-  queryKey: ["currentViewer"],
+  queryKey: ["resetCrossSigningCurrentViewer"],
   queryFn: ({ signal }) =>
     graphqlRequest({
       query: CURRENT_VIEWER_QUERY,
@@ -81,6 +84,7 @@ function ResetCrossSigning(): React.ReactNode {
   } = useSuspenseQuery(currentViewerQuery);
   if (viewer.__typename !== "User") throw notFound();
   const userId = viewer.id;
+  const username = viewer.matrix.mxid;
 
   const mutation = useMutation({
     mutationFn: async (userId: string) =>
@@ -118,6 +122,10 @@ function ResetCrossSigning(): React.ReactNode {
         title={t("frontend.reset_cross_signing.heading")}
         invalid
       />
+
+      <Text className="text-center" size="md" weight="semibold">
+        You are logged in as {username}.
+      </Text>
 
       <Text className="text-center text-secondary" size="md">
         {t("frontend.reset_cross_signing.description")}

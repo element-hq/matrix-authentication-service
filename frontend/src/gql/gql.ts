@@ -68,6 +68,7 @@ type Documents = {
     "\n  fragment RecoverPassword_userRecoveryTicket on UserRecoveryTicket {\n    username\n    email\n  }\n": typeof types.RecoverPassword_UserRecoveryTicketFragmentDoc,
     "\n  fragment RecoverPassword_siteConfig on SiteConfig {\n    minimumPasswordComplexity\n  }\n": typeof types.RecoverPassword_SiteConfigFragmentDoc,
     "\n  query PasswordRecovery($ticket: String!) {\n    siteConfig {\n      ...RecoverPassword_siteConfig\n    }\n\n    userRecoveryTicket(ticket: $ticket) {\n      status\n      ...RecoverPassword_userRecoveryTicket\n    }\n  }\n": typeof types.PasswordRecoveryDocument,
+    "\n  query ResetCrossSigningCurrentViewer {\n    viewer {\n      __typename\n      ... on Node {\n        id\n      }\n      ... on User {\n        matrix{mxid}\n      }\n    }\n  }\n": typeof types.ResetCrossSigningCurrentViewerDocument,
     "\n  mutation AllowCrossSigningReset($userId: ID!) {\n    allowUserCrossSigningReset(input: { userId: $userId }) {\n      user {\n        id\n      }\n    }\n  }\n": typeof types.AllowCrossSigningResetDocument,
     "\n  query SessionDetail($id: ID!) {\n    viewerSession {\n      ... on Node {\n        id\n      }\n    }\n\n    node(id: $id) {\n      __typename\n      id\n      ...CompatSession_detail\n      ...OAuth2Session_detail\n      ...BrowserSession_detail\n    }\n  }\n": typeof types.SessionDetailDocument,
 };
@@ -125,6 +126,7 @@ const documents: Documents = {
     "\n  fragment RecoverPassword_userRecoveryTicket on UserRecoveryTicket {\n    username\n    email\n  }\n": types.RecoverPassword_UserRecoveryTicketFragmentDoc,
     "\n  fragment RecoverPassword_siteConfig on SiteConfig {\n    minimumPasswordComplexity\n  }\n": types.RecoverPassword_SiteConfigFragmentDoc,
     "\n  query PasswordRecovery($ticket: String!) {\n    siteConfig {\n      ...RecoverPassword_siteConfig\n    }\n\n    userRecoveryTicket(ticket: $ticket) {\n      status\n      ...RecoverPassword_userRecoveryTicket\n    }\n  }\n": types.PasswordRecoveryDocument,
+    "\n  query ResetCrossSigningCurrentViewer {\n    viewer {\n      __typename\n      ... on Node {\n        id\n      }\n      ... on User {\n        matrix{mxid}\n      }\n    }\n  }\n": types.ResetCrossSigningCurrentViewerDocument,
     "\n  mutation AllowCrossSigningReset($userId: ID!) {\n    allowUserCrossSigningReset(input: { userId: $userId }) {\n      user {\n        id\n      }\n    }\n  }\n": types.AllowCrossSigningResetDocument,
     "\n  query SessionDetail($id: ID!) {\n    viewerSession {\n      ... on Node {\n        id\n      }\n    }\n\n    node(id: $id) {\n      __typename\n      id\n      ...CompatSession_detail\n      ...OAuth2Session_detail\n      ...BrowserSession_detail\n    }\n  }\n": types.SessionDetailDocument,
 };
@@ -341,6 +343,10 @@ export function graphql(source: "\n  fragment RecoverPassword_siteConfig on Site
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  query PasswordRecovery($ticket: String!) {\n    siteConfig {\n      ...RecoverPassword_siteConfig\n    }\n\n    userRecoveryTicket(ticket: $ticket) {\n      status\n      ...RecoverPassword_userRecoveryTicket\n    }\n  }\n"): typeof import('./graphql').PasswordRecoveryDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query ResetCrossSigningCurrentViewer {\n    viewer {\n      __typename\n      ... on Node {\n        id\n      }\n      ... on User {\n        matrix{mxid}\n      }\n    }\n  }\n"): typeof import('./graphql').ResetCrossSigningCurrentViewerDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
