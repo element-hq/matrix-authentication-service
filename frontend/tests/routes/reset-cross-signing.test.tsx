@@ -11,7 +11,7 @@ import { HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   mockAllowCrossSigningResetMutation,
-  mockCurrentViewerQuery,
+  mockResetCrossSigningCurrentViewerQuery,
 } from "../../src/gql/graphql";
 import { renderPage, server } from "./render";
 
@@ -93,7 +93,7 @@ describe("Reset cross signing", () => {
 
   it("renders the errored page", async () => {
     server.use(
-      mockCurrentViewerQuery(() =>
+      mockResetCrossSigningCurrentViewerQuery(() =>
         HttpResponse.json(
           {
             errors: [{ message: "Request failed" }],

@@ -28,6 +28,7 @@ import {
   mockCurrentUserGreetingQuery,
   mockCurrentViewerQuery,
   mockFooterQuery,
+  mockResetCrossSigningCurrentViewerQuery,
   mockUserEmailListQuery,
   mockUserProfileQuery,
 } from "../../src/gql/graphql";
@@ -60,6 +61,20 @@ export const handlers = [
         viewer: {
           __typename: "User",
           id: "user-id",
+        },
+      },
+    }),
+  ),
+
+  mockResetCrossSigningCurrentViewerQuery(() =>
+    HttpResponse.json({
+      data: {
+        viewer: {
+          __typename: "User",
+          id: "user-id",
+          matrix: {
+            mxid: "@alice:example.com",
+          },
         },
       },
     }),

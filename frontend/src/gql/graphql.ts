@@ -537,6 +537,14 @@ export type PasswordRecoveryQuery = { siteConfig: { ' $fragmentRefs'?: { 'Recove
     & { ' $fragmentRefs'?: { 'RecoverPassword_UserRecoveryTicketFragment': RecoverPassword_UserRecoveryTicketFragment } }
   ) | null };
 
+export type ResetCrossSigningCurrentViewerQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type ResetCrossSigningCurrentViewerQuery = { viewer:
+    | { __typename: 'Anonymous', id: string }
+    | { __typename: 'User', id: string, matrix: { mxid: string } }
+   };
+
 export type AllowCrossSigningResetMutationVariables = Exact<{
   userId: string | number;
 }>;
@@ -1458,6 +1466,21 @@ export const PasswordRecoveryDocument = new TypedDocumentString(`
 fragment RecoverPassword_siteConfig on SiteConfig {
   minimumPasswordComplexity
 }`) as unknown as TypedDocumentString<PasswordRecoveryQuery, PasswordRecoveryQueryVariables>;
+export const ResetCrossSigningCurrentViewerDocument = new TypedDocumentString(`
+    query ResetCrossSigningCurrentViewer {
+  viewer {
+    __typename
+    ... on Node {
+      id
+    }
+    ... on User {
+      matrix {
+        mxid
+      }
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<ResetCrossSigningCurrentViewerQuery, ResetCrossSigningCurrentViewerQueryVariables>;
 export const AllowCrossSigningResetDocument = new TypedDocumentString(`
     mutation AllowCrossSigningReset($userId: ID!) {
   allowUserCrossSigningReset(input: {userId: $userId}) {
@@ -2209,6 +2232,27 @@ export const mockResendRecoveryEmailMutation = (resolver: GraphQLResponseResolve
 export const mockPasswordRecoveryQuery = (resolver: GraphQLResponseResolver<PasswordRecoveryQuery, PasswordRecoveryQueryVariables>, options?: RequestHandlerOptions) =>
   graphql.query<PasswordRecoveryQuery, PasswordRecoveryQueryVariables>(
     'PasswordRecovery',
+    resolver,
+    options
+  )
+
+/**
+ * @param resolver A function that accepts [resolver arguments](https://mswjs.io/docs/api/graphql#resolver-argument) and must always return the instruction on what to do with the intercepted request. ([see more](https://mswjs.io/docs/concepts/response-resolver#resolver-instructions))
+ * @param options Options object to customize the behavior of the mock. ([see more](https://mswjs.io/docs/api/graphql#handler-options))
+ * @see https://mswjs.io/docs/basics/response-resolver
+ * @example
+ * mockResetCrossSigningCurrentViewerQuery(
+ *   ({ query, variables }) => {
+ *     return HttpResponse.json({
+ *       data: { viewer }
+ *     })
+ *   },
+ *   requestOptions
+ * )
+ */
+export const mockResetCrossSigningCurrentViewerQuery = (resolver: GraphQLResponseResolver<ResetCrossSigningCurrentViewerQuery, ResetCrossSigningCurrentViewerQueryVariables>, options?: RequestHandlerOptions) =>
+  graphql.query<ResetCrossSigningCurrentViewerQuery, ResetCrossSigningCurrentViewerQueryVariables>(
+    'ResetCrossSigningCurrentViewer',
     resolver,
     options
   )
